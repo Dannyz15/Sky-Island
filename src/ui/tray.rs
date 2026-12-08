@@ -118,11 +118,12 @@ impl Tray {
         let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Sky Island").with_icon(icon).build();
 
         let proxy = std::sync::Mutex::new(proxy.clone());
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        // Since muda 0.22 (tray-icon 0.27) the handler is shared as an `Arc`.
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             if let Ok(p) = proxy.lock() {
                 let _ = p.send_event(UserEvent::Menu(event.id));
             }
-        }));
+        })));
         Self { icon: tray.ok(), settings: Some(open.id().clone()), about: Some(about.id().clone()), quit: Some(quit.id().clone()) }
     }
 
