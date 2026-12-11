@@ -1453,7 +1453,7 @@ fn network(proxy: Proxy) {
     fn current() -> (bool, String, bool) {
         match NetworkInformation::GetInternetConnectionProfile() {
             Ok(profile) => {
-                let name = profile.ProfileName().map(|n| n.to_string()).unwrap_or_default();
+                let name = profile.ProfileName().map(|n| n.to_string_lossy()).unwrap_or_default();
                 let wifi = profile.IsWlanConnectionProfile().unwrap_or(false);
                 (true, name, wifi)
             }

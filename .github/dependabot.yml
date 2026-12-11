@@ -12,14 +12,24 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    # Small updates of the crates come together in one pull request instead of one for each.
+    # The Linux Wayland crates depend on each other's versions (smithay-client-toolkit pins calloop through
+    # calloop-wayland-source), so every update of them, big ones too, comes in one pull request; one bumped alone
+    # does not build. A dependency goes to the first group it matches, so this one stays above `crates`.
+    # Small updates of the other crates come together in one pull request instead of one for each.
     groups:
+      wayland:
+        patterns:
+          - calloop
+          - calloop-wayland-source
+          - smithay-client-toolkit
+          - "wayland-*"
       crates:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
     ignore:
       # `windows` and `windows-core` have to stay on the same version (the `implement` macro in the code needs
-      # them to match), and `windows-core` 0.100 came out before `windows` did. They are updated together by hand.
+      # them to match), and a new `windows-core` has come out before its `windows` (0.100). They are updated
+      # together by hand (0.101 on 2026-12-12).
       - dependency-name: windows
       - dependency-name: windows-core
   - package-ecosystem: github-actions

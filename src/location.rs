@@ -47,7 +47,7 @@ fn coarse_coords(lat: f64, lon: f64) -> Option<(f64, f64)> {
 #[cfg(windows)]
 fn span(d: Duration) -> TimeSpan {
     // A TimeSpan counts in units of 100 nanoseconds.
-    TimeSpan { Duration: (d.as_nanos() / 100) as i64 }
+    TimeSpan { duration: (d.as_nanos() / 100) as i64 }
 }
 
 /// The position Windows Location gives, as (latitude, longitude). `None` when the Location setting is off for desktop
@@ -226,8 +226,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_time_span_counts_in_hundreds_of_nanoseconds() {
-        assert_eq!(span(Duration::from_secs(1)).Duration, 10_000_000);
-        assert_eq!(span(Duration::from_secs(300)).Duration, 3_000_000_000);
+        assert_eq!(span(Duration::from_secs(1)).duration, 10_000_000);
+        assert_eq!(span(Duration::from_secs(300)).duration, 3_000_000_000);
     }
 
     #[test]
