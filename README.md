@@ -89,12 +89,12 @@ To update, run a newer setup, or use **Check for updates** in Settings > About. 
 
 ## Linux
 
-Sky Island runs on Wayland compositors with `zwlr_layer_shell_v1` (built and tested primarily on Hyprland on [Omarchy](https://omarchy.org); also works on Sway and KDE Plasma) and has an X11 fallback. GNOME on Wayland is not supported because it does not implement `zwlr_layer_shell_v1`.
+Sky Island runs on Wayland compositors with `zwlr_layer_shell_v1`. It is built and tested on Hyprland on [Omarchy](https://omarchy.org); Sway and KDE Plasma should work but are not tested yet, and neither is the X11 fallback. GNOME on Wayland is not supported because it does not implement `zwlr_layer_shell_v1`.
 
 **Packages and install:**
 
-- **AppImage (Arch / Omarchy and general Linux):** make `sky-island_<version>_x86_64.AppImage` executable (`chmod +x`) and run it, or move it into `~/.local/bin/`. Removing it uninstalls the app.
-- **Pacman (Arch) / `.deb` (Ubuntu and Debian):** built with `cargo-packager` (`./scripts/package-linux.sh --formats appimage`, `deb`, or `pacman`). Package-managed installs in `/usr` (excluding `/usr/local`), `/opt`, `/nix/store`, Flatpak, or Snap leave updates to the package manager and switch off in-app GitHub update checks automatically.
+- **AppImage (the download):** get `sky-island_<version>_x86_64.AppImage` from [Releases](https://github.com/Dannyz15/Sky-Island/releases/latest), make it executable (`chmod +x`) and run it, or move it into `~/.local/bin/`. Removing it uninstalls the app. Each release also has a `.sha256` file to check the download with `sha256sum -c`. The AppImage still checks GitHub for new versions and links you to the release page.
+- **Pacman (Arch) / `.deb` (Ubuntu and Debian):** not offered as downloads yet. You can build them yourself with `cargo-packager` (`./scripts/package-linux.sh --formats deb` or `--formats pacman`; not tested yet). Package-managed installs in `/usr` (excluding `/usr/local`), `/opt`, `/nix/store`, Flatpak, or Snap leave updates to the package manager and switch off in-app GitHub update checks automatically.
 
 **Runtime dependencies:**
 
@@ -103,7 +103,7 @@ Sky Island runs on Wayland compositors with `zwlr_layer_shell_v1` (built and tes
 
 **Waybar and top bars (Omarchy / Hyprland):**
 
-Sky Island puts its notch on the `Top` layer with `exclusive_zone = 0`. If Waybar (or `omarchy-bar`) sits at the top edge and reserves space, the notch appears directly below it; moving the bar to the bottom edge or hiding it lets the notch sit flush with the top of the screen. Switching **Notch look** to **Pill** in Settings > Appearance also pairs cleanly under a top bar.
+Sky Island puts its notch on the `Top` layer with `exclusive_zone = 0`. If Waybar (or `omarchy-bar`) sits at the top edge and reserves space, the notch appears directly below it; moving the bar to the bottom edge or hiding it lets the notch sit flush with the top of the screen. Switching **Notch look** to **Floating** in Settings > Appearance also pairs cleanly under a top bar.
 
 **Global hotkey:**
 
@@ -218,7 +218,7 @@ To show Caps Lock and Num Lock notices, a keyboard hook (Windows) or `/sys/class
 
 ## Known limitations
 
-- **Clear and Smoky glass (Windows only):** Wayland does not allow windows to copy pixels behind other windows, so these glass looks stay Windows-only.
+- **Clear and Smoky glass (Windows only):** Wayland does not allow an app to copy the screen behind its window, so these glass options are not offered on Linux.
 - **Linux desktops:** Wayland notch placement requires `zwlr_layer_shell_v1` (Hyprland, Sway, KDE Plasma; GNOME on Wayland is unsupported) and full-screen auto-hiding currently supports Hyprland only.
 - Brightness notices work only on laptop screens whose driver reports the brightness.
 - Lyrics depend on what LRCLIB has.
