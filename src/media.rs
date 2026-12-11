@@ -344,8 +344,8 @@ fn read_state(session: &Session, reuse: Option<&MediaState>) -> Result<MediaStat
     let next_enabled = info.Controls()?.IsNextEnabled()?;
     let timeline = session.GetTimelineProperties()?;
     // A player or a web page decides these texts, so they are cut at once; nothing shows more than a few dozen.
-    let title = clip_meta(&props.Title()?.to_string());
-    let artist = clip_meta(&props.Artist()?.to_string());
+    let title = clip_meta(&props.Title()?.to_string_lossy());
+    let artist = clip_meta(&props.Artist()?.to_string_lossy());
 
     // The picture is read on every look except a plain resync of the same song: for a moment after a skip
     // a browser offers its own logo, and the real cover only arrives later (the settle reads catch it).
@@ -356,10 +356,10 @@ fn read_state(session: &Session, reuse: Option<&MediaState>) -> Result<MediaStat
 
     // Windows gives the position as it was at `LastUpdatedTime`, not now. Add the time since then
     // while the track plays, or a restarted app starts from a stale minute.
-    let mut position = ticks(timeline.Position()?.Duration);
-    let duration = ticks(timeline.EndTime()?.Duration.saturating_sub(timeline.StartTime()?.Duration));
+    let mut position = ticks(timeline.Position()?.duration);
+    let duration = ticks(timeline.EndTime()?.duration.saturating_sub(timeline.StartTime()?.duration));
     if playing && let Ok(updated) = timeline.LastUpdatedTime() {
-        position = position.saturating_add(since(updated.UniversalTime));
+        position = position.saturating_add(since(updated.universal_time));
         if !duration.is_zero() {
             position = position.min(duration);
         }
@@ -368,7 +368,7 @@ fn read_state(session: &Session, reuse: Option<&MediaState>) -> Result<MediaStat
     Ok(MediaState {
         title,
         artist,
-        album: props.AlbumTitle().map(|a| clip_meta(&a.to_string())).unwrap_or_default(),
+        album: props.AlbumTitle().map(|a| clip_meta(&a.to_string_lossy())).unwrap_or_default(),
         playing,
         position,
         duration,
