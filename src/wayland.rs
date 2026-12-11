@@ -25,9 +25,7 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure};
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
-use smithay_client_toolkit::{
-    delegate_compositor, delegate_data_device, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm, registry_handlers,
-};
+use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use tiny_skia::Pixmap;
 use wayland_client::backend::ObjectId;
 use wayland_client::globals::{GlobalList, registry_queue_init};
@@ -1143,14 +1141,10 @@ impl DataSourceHandler for WaylandState {
     fn action(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _source: &wl_data_source::WlDataSource, _action: DndAction) {}
 }
 
-delegate_compositor!(WaylandState);
-delegate_output!(WaylandState);
-delegate_shm!(WaylandState);
-delegate_seat!(WaylandState);
-delegate_pointer!(WaylandState);
-delegate_layer!(WaylandState);
-delegate_data_device!(WaylandState);
 delegate_registry!(WaylandState);
+// One blanket `Dispatch` for every object whose user data comes from the toolkit (compositor, outputs, shm,
+// seat, pointer, layer shell, data device); it replaced the per-object `delegate_*!` macros in 0.21.
+smithay_client_toolkit::delegate_dispatch2!(WaylandState);
 
 impl ProvidesRegistryState for WaylandState {
     fn registry(&mut self) -> &mut RegistryState {
