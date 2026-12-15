@@ -223,11 +223,48 @@ pub enum EyeStyle {
     Robot,
     /// Big white eyes with a violet iris.
     Anime,
+    /// Silvery five-point stars that twinkle.
+    Star,
+    /// Round eyes with a dark pupil; only the right one blinks, as a wink.
+    Wink,
+    /// Mint spirals that spin.
+    Dizzy,
+    /// Chunky square-pixel eyes, like an old game.
+    Pixel,
+    /// Pixel eyes in a thin white ring with a cyan iris; a blink squints to "> <" and smiles before it opens.
+    Spirit,
+    /// Big glossy anime eyes with a rose iris, a star-shaped highlight and long lashes.
+    Sparkly,
+    /// Huge round chibi eyes, almost all pupil, with two big shine spots.
+    Chibi,
+    /// Narrow, determined eyes with a golden-orange iris under a sharp, angled lid.
+    Sharp,
+    /// Big shiny eyes with a blue iris; a tear wells up under them when they blink.
+    Teary,
 }
 
 impl EyeStyle {
-    pub const ALL: [EyeStyle; 10] =
-        [EyeStyle::Classic, EyeStyle::Dots, EyeStyle::Cat, EyeStyle::Glow, EyeStyle::Sleepy, EyeStyle::Happy, EyeStyle::Heart, EyeStyle::Sparkle, EyeStyle::Robot, EyeStyle::Anime];
+    pub const ALL: [EyeStyle; 19] = [
+        EyeStyle::Classic,
+        EyeStyle::Dots,
+        EyeStyle::Cat,
+        EyeStyle::Glow,
+        EyeStyle::Sleepy,
+        EyeStyle::Happy,
+        EyeStyle::Heart,
+        EyeStyle::Sparkle,
+        EyeStyle::Robot,
+        EyeStyle::Anime,
+        EyeStyle::Star,
+        EyeStyle::Wink,
+        EyeStyle::Dizzy,
+        EyeStyle::Pixel,
+        EyeStyle::Spirit,
+        EyeStyle::Sparkly,
+        EyeStyle::Chibi,
+        EyeStyle::Sharp,
+        EyeStyle::Teary,
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -241,6 +278,15 @@ impl EyeStyle {
             EyeStyle::Sparkle => "sparkle",
             EyeStyle::Robot => "robot",
             EyeStyle::Anime => "anime",
+            EyeStyle::Star => "star",
+            EyeStyle::Wink => "wink",
+            EyeStyle::Dizzy => "dizzy",
+            EyeStyle::Pixel => "pixel",
+            EyeStyle::Spirit => "spirit",
+            EyeStyle::Sparkly => "sparkly",
+            EyeStyle::Chibi => "chibi",
+            EyeStyle::Sharp => "sharp",
+            EyeStyle::Teary => "teary",
         }
     }
 

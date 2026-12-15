@@ -650,7 +650,8 @@ pub(super) fn row_height(desc: &str, kind: Kind, lines: usize) -> f32 {
 const EYE_TILE: (f32, f32) = (50.0, 34.0);
 const EYE_GAP: f32 = 6.0;
 const EYE_COLS: usize = 5;
-pub(super) const EYE_GRID: (f32, f32) = (EYE_COLS as f32 * EYE_TILE.0 + (EYE_COLS - 1) as f32 * EYE_GAP, 2.0 * EYE_TILE.1 + EYE_GAP);
+const EYE_ROWS: usize = EyeStyle::ALL.len().div_ceil(EYE_COLS);
+pub(super) const EYE_GRID: (f32, f32) = (EYE_COLS as f32 * EYE_TILE.0 + (EYE_COLS - 1) as f32 * EYE_GAP, EYE_ROWS as f32 * EYE_TILE.1 + (EYE_ROWS - 1) as f32 * EYE_GAP);
 
 /// Tile `i` of the eye picker whose control is `ctrl`.
 pub(super) fn eye_tile(ctrl: Rect, i: usize) -> Rect {

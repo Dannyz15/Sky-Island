@@ -237,11 +237,18 @@ pub(crate) fn draw_prev(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, c: [u8; 4]) {
 /// The colour of the eyes (and of their sleepy and happy faces) in a style.
 pub(crate) fn eye_colour(style: EyeStyle) -> [u8; 3] {
     match style {
-        EyeStyle::Classic | EyeStyle::Dots | EyeStyle::Sleepy | EyeStyle::Happy | EyeStyle::Anime => [255, 255, 255],
+        EyeStyle::Classic | EyeStyle::Dots | EyeStyle::Sleepy | EyeStyle::Happy | EyeStyle::Anime | EyeStyle::Wink | EyeStyle::Pixel => [255, 255, 255],
         EyeStyle::Cat => [255, 196, 80],
         EyeStyle::Glow => [110, 175, 255],
         EyeStyle::Heart => [255, 110, 150],
         EyeStyle::Sparkle => [255, 226, 120],
         EyeStyle::Robot => [100, 255, 160],
+        EyeStyle::Star => [214, 226, 255],
+        EyeStyle::Dizzy => [128, 236, 212],
+        EyeStyle::Spirit => [90, 228, 255],
+        EyeStyle::Sparkly => [255, 150, 200],
+        EyeStyle::Chibi => [255, 255, 255],
+        EyeStyle::Sharp => [255, 160, 70],
+        EyeStyle::Teary => [150, 206, 255],
     }
 }

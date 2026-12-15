@@ -274,14 +274,14 @@ impl App {
         match self.vis.presence {
             _ if self.previewing() => {
                 let pose = self.eye_pose();
-                for x in [left, right] {
-                    eyes::draw_eye(pm, style, x, cy, s, a, pose);
+                for (x, on_right) in [(left, false), (right, true)] {
+                    eyes::draw_eye(pm, style, x, cy, s, a, pose, on_right);
                 }
             }
             Presence::Active | Presence::Idle if self.eyes_open() => {
                 let pose = self.eye_pose();
-                for x in [left, right] {
-                    eyes::draw_eye(pm, style, x, cy, s, a, pose);
+                for (x, on_right) in [(left, false), (right, true)] {
+                    eyes::draw_eye(pm, style, x, cy, s, a, pose, on_right);
                 }
             }
             Presence::Dozing if eyes_on => {

@@ -131,8 +131,9 @@ impl App {
             }
             // The eyes are drawn on a picture of the tile's own size, so their glow stays inside the tile.
             if let Some(mut face) = Pixmap::new(w.ceil() as u32, h.ceil() as u32) {
-                for dx in [-13.0, 13.0] {
-                    crate::ui::eyes::draw_eye(&mut face, *style, w / 2.0 + dx * s, h / 2.0, s, 255, crate::ui::eyes::Pose::REST);
+                for (dx, right) in [(-13.0, false), (13.0, true)] {
+                    let pose = crate::ui::eyes::Pose::tile(*style, right);
+                    crate::ui::eyes::draw_eye(&mut face, *style, w / 2.0 + dx * s, h / 2.0, s, 255, pose, right);
                 }
                 pm.draw_pixmap(x.round() as i32, y.round() as i32, face.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
             }
