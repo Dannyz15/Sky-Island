@@ -50,7 +50,9 @@ jobs:
             cp /out/PKGBUILD /out/*.tar.gz /home/builder/
             chown -R builder /home/builder
             su builder -c "cd /home/builder && makepkg --nodeps --noconfirm"
-            cp /home/builder/*.pkg.tar.zst /out/
+            # makepkg also makes a sky-island-debug package (Arch turns on debug packages by default); only the
+            # real one is kept.
+            find /home/builder -maxdepth 1 -name "sky-island-*.pkg.tar.zst" ! -name "sky-island-debug-*" -exec cp {} /out/ \;
           '
       - name: Checksums
         working-directory: dist
@@ -59,7 +61,9 @@ jobs:
           cat *.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sky-island-linux-${{ github.ref_name }}
+          # The release tag (v1.2.3) for a release build, otherwise the commit: a branch or pull request name may
+          # hold a "/", which an artifact name cannot.
+          name: sky-island-linux-${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.sha }}
           path: |
             dist/*.AppImage
             dist/*.deb
