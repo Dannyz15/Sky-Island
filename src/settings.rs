@@ -1209,10 +1209,11 @@ mod tests {
             place: Some(Place { name: "Kuala Lumpur, Malaysia".into(), lat: 3.15, lon: 101.69, tz: "Asia/Kuala_Lumpur".into(), cc: "MY".into() }),
             theme: ThemeMode::System,
             shape: NotchShape::Floating,
-            glass: NotchGlass::Smoky,
+            // Black: a glass every platform offers (Clear and Smoky are not offered on Linux).
+            glass: NotchGlass::Black,
             glass_clear: 80,
             glass_frost: 15,
-            look: NotchLook::FloatingSmoky,
+            look: NotchLook::FloatingBlack,
             motion: Motion::Snappy,
             open_delay: 150,
             close_delay: 400,

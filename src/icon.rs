@@ -683,7 +683,15 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn load_resolves_real_system_directory_icon_without_panicking() {
-        let has_theme = Path::new("/usr/share/icons/Adwaita").is_dir() || Path::new("/usr/share/icons/breeze").is_dir();
+        // Only a theme that has the folder icon as a PNG can be counted on: some (Adwaita on Ubuntu 22.04) have it only
+        // as an SVG, which is drawn only when rsvg-convert is installed.
+        fn has_png(dir: &Path) -> bool {
+            std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+                let p = e.path();
+                if p.is_dir() { has_png(&p) } else { matches!(p.file_name().and_then(|n| n.to_str()), Some("folder.png" | "inode-directory.png")) }
+            })
+        }
+        let has_theme = has_png(Path::new("/usr/share/icons/Adwaita")) || has_png(Path::new("/usr/share/icons/breeze"));
         let loaded = load(Path::new("/tmp"));
         if has_theme {
             let pm = loaded.expect("directory icon on desktop with Adwaita/Breeze installed");
