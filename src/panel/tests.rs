@@ -261,7 +261,7 @@ fn slider_text_is_readable() {
 fn the_choice_lists_match_the_settings() {
     assert_eq!(THEME_NAMES.len(), ThemeMode::ALL.len());
     assert_eq!(LOOK_NAMES.len(), NotchShape::ALL.len());
-    assert_eq!(GLASS_NAMES.len(), NotchGlass::ALL.len());
+    assert_eq!(GLASS_NAMES.len(), NotchGlass::OFFERED.len());
     assert_eq!(seg_weights(Seg::Glass).len(), GLASS_NAMES.len());
     assert_eq!(seg_weights(Seg::Look).len(), LOOK_NAMES.len());
     assert_eq!(MOTION_NAMES.len(), Motion::ALL.len());

@@ -2,9 +2,12 @@
 set -euo pipefail
 
 # Builds the Linux release binary and packages it with cargo-packager into dist/.
-# Default format is AppImage (universal Linux / Arch / Omarchy); pass --formats deb or --formats pacman to build those.
+# By default it makes all three: the AppImage (any distribution), the .deb (Debian, Ubuntu) and the Pacman package
+# (Arch, Omarchy); pass --formats appimage (or deb, or pacman, or a comma-separated list) to make fewer.
+# For Pacman, cargo-packager makes a tarball and a PKGBUILD next to it; the CI job "Linux packages" turns those into
+# the .pkg.tar.zst that is released (with makepkg, in an Arch container).
 
-FORMATS="appimage"
+FORMATS="appimage,deb,pacman"
 ALLOW_DIRTY=0
 CHECK_ONLY=0
 
@@ -66,5 +69,13 @@ fi
 cargo test --locked
 cargo build --release --locked
 cargo packager --config Packager.toml --formats "$FORMATS"
+
+# The PKGBUILD that cargo-packager writes copies everything in makepkg's source folder into the package, and that
+# folder also holds the tarball itself, which would end up in / on the user's computer. Copy only usr/, which is where
+# all the package's files are.
+if [[ -f dist/PKGBUILD ]]; then
+    sed -i 's|cp -r "${srcdir}"/\* "${pkgdir}"/|cp -r "${srcdir}"/usr "${pkgdir}"/|' dist/PKGBUILD
+    grep -q 'cp -r "${srcdir}"/usr "${pkgdir}"/' dist/PKGBUILD || { echo "Could not fix dist/PKGBUILD" >&2; exit 1; }
+fi
 
 ls -lh dist/

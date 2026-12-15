@@ -83,6 +83,13 @@ pub enum NotchGlass {
 impl NotchGlass {
     pub const ALL: [NotchGlass; 4] = [NotchGlass::Off, NotchGlass::Clear, NotchGlass::Smoky, NotchGlass::Black];
 
+    /// The ones Settings offers. Clear and Smoky glass show what is behind the notch, and on Linux the app cannot
+    /// see that (Wayland does not let one program look at the others), so they are not offered there.
+    #[cfg(not(target_os = "linux"))]
+    pub const OFFERED: &'static [NotchGlass] = &Self::ALL;
+    #[cfg(target_os = "linux")]
+    pub const OFFERED: &'static [NotchGlass] = &[NotchGlass::Off, NotchGlass::Black];
+
     fn name(self) -> &'static str {
         match self {
             NotchGlass::Off => "off",
@@ -711,6 +718,10 @@ on_off_settings!(
 impl Settings {
     /// Work out `look` again after `shape` or `glass` changed.
     pub fn set_look(&mut self) {
+        // A glass that is not offered here (Clear or Smoky on Linux, see `NotchGlass::OFFERED`) becomes no glass.
+        if !NotchGlass::OFFERED.contains(&self.glass) {
+            self.glass = NotchGlass::Off;
+        }
         self.look = NotchLook::of(self.shape, self.glass);
     }
 
@@ -1287,7 +1298,11 @@ mod tests {
         assert_eq!(Settings::from_json(&json!({ "shape": "round", "glass": "glassy" })).look, NotchLook::Classic, "unknown names keep the default");
         // One "look" for both, from an earlier test build.
         assert_eq!(Settings::from_json(&json!({ "look": "classic" })).look, NotchLook::Classic);
-        assert_eq!(Settings::from_json(&json!({ "look": "floating" })).look, NotchLook::Floating);
+        let floating = Settings::from_json(&json!({ "look": "floating" })).look;
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(floating, NotchLook::Floating);
+        #[cfg(target_os = "linux")]
+        assert_eq!(floating, NotchLook::FloatingSolid, "clear glass is not offered on Linux");
         for shape in NotchShape::ALL {
             assert_eq!(NotchShape::from_name(shape.name()), Some(shape));
             for glass in NotchGlass::ALL {
@@ -1296,6 +1311,19 @@ mod tests {
                 assert_eq!(NotchLook::of(shape, glass).glassy_controls(), glass != NotchGlass::Off);
             }
         }
+    }
+
+    #[test]
+    fn a_glass_that_is_not_offered_here_becomes_no_glass() {
+        for glass in NotchGlass::ALL {
+            let saved = Settings::from_json(&json!({ "glass": glass.name() }));
+            let expected = if NotchGlass::OFFERED.contains(&glass) { glass } else { NotchGlass::Off };
+            assert_eq!(saved.glass, expected, "{glass:?}");
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(NotchGlass::OFFERED, &[NotchGlass::Off, NotchGlass::Black]);
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(NotchGlass::OFFERED, &NotchGlass::ALL);
     }
 
     #[test]

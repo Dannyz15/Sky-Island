@@ -22,7 +22,7 @@ $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\ma
 if (-not $makeappx) { throw 'makeappx.exe was not found. Install the Windows SDK (Visual Studio installer, or: winget install Microsoft.WindowsSDK.10.0.26100).' }
 
 # The package must be made from what was committed, like the setup (see package.ps1).
-$bump = @('Cargo.toml', 'Cargo.lock', 'installer/sky-island.iss', 'THIRD-PARTY-LICENSES.txt')
+$bump = @('Cargo.toml', 'Cargo.lock', 'Packager.toml', 'THIRD-PARTY-LICENSES.txt', 'THIRD-PARTY-LICENSES-linux.txt')
 if (Get-Command git -ErrorAction SilentlyContinue) {
     $other = @(git status --porcelain --untracked-files=all | ForEach-Object { $_.Substring(3).Trim('"') } | Where-Object { $_ -and ($bump -notcontains $_) })
     if ($other.Count -gt 0) {

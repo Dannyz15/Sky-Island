@@ -6,7 +6,11 @@ pub(super) const THEME_NAMES: [&str; 3] = ["Dark", "Light", "Follow System"];
 
 pub(super) const LOOK_NAMES: [&str; 2] = ["Classic", "Floating"];
 
+/// The names of `NotchGlass::OFFERED`, in the same order.
+#[cfg(not(target_os = "linux"))]
 pub(super) const GLASS_NAMES: [&str; 4] = ["Off", "Clear", "Smoky", "Black"];
+#[cfg(target_os = "linux")]
+pub(super) const GLASS_NAMES: [&str; 2] = ["Off", "Black"];
 
 pub(super) const MOTION_NAMES: [&str; 4] = ["Calm", "Normal", "Snappy", "None"];
 
@@ -31,7 +35,7 @@ pub(super) fn seg_weights(seg: Seg) -> &'static [f32] {
     match seg {
         Seg::Theme => &[1.0, 1.0, 2.0],
         Seg::Look => &[1.0, 1.0],
-        Seg::Glass => &[1.0, 1.0, 1.0, 1.0],
+        Seg::Glass => &[1.0; GLASS_NAMES.len()],
         Seg::Motion => &[1.0, 1.0, 1.0, 1.0],
         Seg::Size => &[1.0, 1.0, 1.0, 1.0, 1.0],
         Seg::Open | Seg::WeekStart | Seg::CalView | Seg::Units | Seg::Asr | Seg::LiquidOn => &[1.0, 1.0],
@@ -298,7 +302,7 @@ impl App {
         match seg {
             Seg::Theme => ThemeMode::ALL.iter().position(|t| *t == self.settings.theme).unwrap_or(0),
             Seg::Look => NotchShape::ALL.iter().position(|l| *l == self.settings.shape).unwrap_or(0),
-            Seg::Glass => NotchGlass::ALL.iter().position(|g| *g == self.settings.glass).unwrap_or(1),
+            Seg::Glass => NotchGlass::OFFERED.iter().position(|g| *g == self.settings.glass).unwrap_or(0),
             Seg::Motion => Motion::ALL.iter().position(|m| *m == self.settings.motion).unwrap_or(1),
             Seg::Size => NotchSize::ALL.iter().position(|z| *z == self.settings.size).unwrap_or(0),
             Seg::Open => usize::from(self.settings.open_on_click),
@@ -319,7 +323,7 @@ impl App {
                 self.settings.set_look();
             }
             Seg::Glass => {
-                self.settings.glass = NotchGlass::ALL[i.min(NotchGlass::ALL.len() - 1)];
+                self.settings.glass = NotchGlass::OFFERED[i.min(NotchGlass::OFFERED.len() - 1)];
                 self.settings.set_look();
             }
             Seg::Motion => self.settings.motion = Motion::ALL[i.min(3)],

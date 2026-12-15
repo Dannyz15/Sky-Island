@@ -1,0 +1,69 @@
+name: Linux packages
+
+# Builds the Linux packages (AppImage, .deb, Pacman) with their SHA-256 files, and keeps them as a download on the
+# run's page ("Artifacts"). It only builds: it has no permission to touch Releases. The owner downloads the files,
+# has them tested, and attaches them to the release by hand.
+#   - "Run workflow" on the Actions page builds from the branch chosen there, to test before tagging.
+#   - Pushing a release tag (v1.2.3) builds the files for that release.
+#   - A pull request that changes how the packages are made builds them too, to show that it still works.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - Packager.toml
+      - packaging/**
+      - scripts/package-linux.sh
+      - .github/workflows/linux-packages.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  packages:
+    # The oldest Ubuntu GitHub still offers: an AppImage only runs on Linux at least as new as the one it was built
+    # on, so this one also runs on Ubuntu 22.04, Debian 12 and the like, not only on Arch.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Packages are built without the cache: what is released is built from scratch.
+      # The AppImage tools are AppImages themselves and need FUSE 2 to run.
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y libfuse2
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
+      # Runs the tests, builds the release program and makes the three packages into dist/.
+      - name: Build the packages
+        run: bash scripts/package-linux.sh --formats appimage,deb,pacman
+      # cargo-packager leaves a tarball and a PKGBUILD for Pacman; makepkg in an Arch container turns them into the
+      # package that `pacman -U` installs. makepkg refuses to run as root, so it runs as a user made for it.
+      - name: Pacman package
+        run: |
+          docker run --rm -v "$PWD/dist:/out" archlinux:base-devel bash -euo pipefail -c '
+            useradd -m builder
+            cp /out/PKGBUILD /out/*.tar.gz /home/builder/
+            chown -R builder /home/builder
+            su builder -c "cd /home/builder && makepkg --nodeps --noconfirm"
+            cp /home/builder/*.pkg.tar.zst /out/
+          '
+      - name: Checksums
+        working-directory: dist
+        run: |
+          for f in *.AppImage *.deb *.pkg.tar.zst; do sha256sum "$f" > "$f.sha256"; done
+          cat *.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sky-island-linux-${{ github.ref_name }}
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.pkg.tar.zst
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30
