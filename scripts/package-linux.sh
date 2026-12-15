@@ -68,7 +68,21 @@ fi
 
 cargo test --locked
 cargo build --release --locked
-cargo packager --config Packager.toml --formats "$FORMATS"
+# cargo-packager downloads the AppImage tools into its cache and makes them rwxrw-r--; the AppRun it copies from
+# them then cannot be run by other users, and appimagetool (since late 2026) refuses to build such an AppImage.
+# Make them rwxr-xr-x. On the first run they are only downloaded during packaging, so if it fails then, fix them and
+# try once more.
+appimage_tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+fix_appimage_tools() {
+    if [[ -d "$appimage_tools" ]]; then chmod 755 "$appimage_tools"/*; fi
+}
+fix_appimage_tools
+if ! cargo packager --config Packager.toml --formats "$FORMATS"; then
+    if [[ ",$FORMATS," != *",appimage,"* ]]; then exit 1; fi
+    echo "Packaging failed; making the AppImage tools runnable by everyone and trying once more." >&2
+    fix_appimage_tools
+    cargo packager --config Packager.toml --formats "$FORMATS"
+fi
 
 # The PKGBUILD that cargo-packager writes copies everything in makepkg's source folder into the package, and that
 # folder also holds the tarball itself, which would end up in / on the user's computer. Copy only usr/, which is where
