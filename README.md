@@ -189,7 +189,7 @@ You need:
 - Windows 10 or 11 (64-bit).
 - [Rust](https://rustup.rs/) through rustup. The exact compiler version is set in `rust-toolchain.toml`, and rustup installs it by itself the first time you run `cargo` in the project.
 - The Visual Studio Build Tools with the **Desktop development with C++** workload (the linker and the Windows SDK, which also puts the icon and version information into the exe).
-- To make the setup program only: [Inno Setup 7](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup.7`).
+- To make the installers only: [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) (`cargo install cargo-packager --version 0.11.8 --locked`). It downloads the NSIS and WiX tools it needs by itself.
 
 ```
 git clone https://github.com/Dannyz15/Sky-Island.git
@@ -205,13 +205,14 @@ cargo run --release
 | Check the code the way the project's CI does | `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` |
 | Format the code (one style for everything, set in `rustfmt.toml`) | `cargo fmt` |
 | Check the crates for known problems, licences and sources | `cargo install cargo-deny --locked`, then `cargo deny check` (settings in `deny.toml`) |
-| Make the setup program, `dist\Sky-Island-Setup-<version>.exe` | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+| Make the Windows setup and Windows Installer package, `dist\Sky-Island-Setup-<version>.exe` and `dist\Sky-Island-<version>.msi` | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+| Make the Linux packages (AppImage, .deb, Pacman), on Linux | `bash scripts/package-linux.sh` (the CI job "Linux packages" does the same and adds the SHA-256 files) |
 | Make the Microsoft Store package, `dist\Sky-Island-<version>.0.msix` (unsigned; the Store signs it) | `powershell -ExecutionPolicy Bypass -File scripts\package-store.ps1` |
 
 To try a build without touching your own settings, shelf and to-do list, start it with another data folder: in a terminal run `set APPDATA=C:\temp\sky-test` and then the program. Its data goes in `C:\temp\sky-test\Sky-Island`, and it can run next to the copy you normally use.
 
-The version number is in two places that must match, `Cargo.toml` and `installer\sky-island.iss`; CI checks this. The app's update check only offers a release that has `Sky-Island-Setup-<version>.exe` attached.
+The version number is in two places that must match, `Cargo.toml` and `Packager.toml`; CI checks this. The app's update check only offers a release that has `Sky-Island-Setup-<version>.exe` attached.
 
 ## License
 
-Released under the [MIT License](LICENSE). The crates it is built with, and their licences, are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+Released under the [MIT License](LICENSE). The crates it is built with, and their licences, are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) (Windows) and [THIRD-PARTY-LICENSES-linux.txt](THIRD-PARTY-LICENSES-linux.txt) (Linux).

@@ -2,9 +2,12 @@
 set -euo pipefail
 
 # Builds the Linux release binary and packages it with cargo-packager into dist/.
-# Default format is AppImage (universal Linux / Arch / Omarchy); pass --formats deb or --formats pacman to build those.
+# By default it makes all three: the AppImage (any distribution), the .deb (Debian, Ubuntu) and the Pacman package
+# (Arch, Omarchy); pass --formats appimage (or deb, or pacman, or a comma-separated list) to make fewer.
+# For Pacman, cargo-packager makes a tarball and a PKGBUILD next to it; the CI job "Linux packages" turns those into
+# the .pkg.tar.zst that is released (with makepkg, in an Arch container).
 
-FORMATS="appimage"
+FORMATS="appimage,deb,pacman"
 ALLOW_DIRTY=0
 CHECK_ONLY=0
 
@@ -65,6 +68,28 @@ fi
 
 cargo test --locked
 cargo build --release --locked
-cargo packager --config Packager.toml --formats "$FORMATS"
+# cargo-packager downloads the AppImage tools into its cache and makes them rwxrw-r--; the AppRun it copies from
+# them then cannot be run by other users, and appimagetool (since late 2026) refuses to build such an AppImage.
+# Make them rwxr-xr-x. On the first run they are only downloaded during packaging, so if it fails then, fix them and
+# try once more.
+appimage_tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+fix_appimage_tools() {
+    if [[ -d "$appimage_tools" ]]; then chmod 755 "$appimage_tools"/*; fi
+}
+fix_appimage_tools
+if ! cargo packager --config Packager.toml --formats "$FORMATS"; then
+    if [[ ",$FORMATS," != *",appimage,"* ]]; then exit 1; fi
+    echo "Packaging failed; making the AppImage tools runnable by everyone and trying once more." >&2
+    fix_appimage_tools
+    cargo packager --config Packager.toml --formats "$FORMATS"
+fi
+
+# The PKGBUILD that cargo-packager writes copies everything in makepkg's source folder into the package, and that
+# folder also holds the tarball itself, which would end up in / on the user's computer. Copy only usr/, which is where
+# all the package's files are.
+if [[ -f dist/PKGBUILD ]]; then
+    sed -i 's|cp -r "${srcdir}"/\* "${pkgdir}"/|cp -r "${srcdir}"/usr "${pkgdir}"/|' dist/PKGBUILD
+    grep -q 'cp -r "${srcdir}"/usr "${pkgdir}"/' dist/PKGBUILD || { echo "Could not fix dist/PKGBUILD" >&2; exit 1; }
+fi
 
 ls -lh dist/
