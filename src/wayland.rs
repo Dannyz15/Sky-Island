@@ -149,6 +149,8 @@ impl Handle {
             primary_output_id: None,
             primary_keyboard_focus: false,
             primary_scale: 1.0,
+            overlap_top_bar: detect_omarchy_top_bar(),
+            bar_state_last: None,
             mirrors: HashMap::new(),
             pointer: None,
             keyboard: None,
@@ -257,6 +259,7 @@ fn run_loop(
 
     let _ = ready_tx.send(Ok(()));
     let _ = event_loop.run(None, &mut state, |_| {});
+    state.publish_bar_state(false, 0, 0);
 }
 
 struct ManagedSurface {
@@ -325,6 +328,8 @@ struct WaylandState {
     primary_output_id: Option<u32>,
     primary_keyboard_focus: bool,
     primary_scale: f64,
+    overlap_top_bar: bool,
+    bar_state_last: Option<(bool, u32, u32)>,
     mirrors: HashMap<u32, MirrorSurface>,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -336,7 +341,74 @@ struct WaylandState {
     closed: bool,
 }
 
+fn is_omarchy_os_release(contents: &str) -> bool {
+    contents.lines().any(|line| {
+        let trimmed = line.trim();
+        matches!(trimmed.strip_prefix("ID=").map(|v| v.trim().trim_matches('"').trim_matches('\'')), Some("omarchy"))
+    })
+}
+
+fn omarchy_bar_is_top(shell_json: &str) -> bool {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(shell_json) else {
+        return true;
+    };
+    val.get("bar").and_then(|b| b.get("position")).and_then(|p| p.as_str()).is_none_or(|pos| pos.eq_ignore_ascii_case("top"))
+}
+
+fn layer_placement(overlap_top_bar: bool) -> (Layer, i32) {
+    if overlap_top_bar { (Layer::Overlay, -1) } else { (Layer::Top, 0) }
+}
+
+fn omarchy_bar_state_path() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).map(|dir| dir.join("sky-island-bar.json"))
+}
+
+fn format_bar_state(visible: bool, width: u32, height: u32) -> String {
+    format!("{{\"visible\":{visible},\"width\":{width},\"height\":{height}}}")
+}
+
+fn detect_omarchy_top_bar() -> bool {
+    if let Some(val) = std::env::var_os("SKY_ISLAND_OVERLAP_BAR") {
+        let text = val.to_string_lossy();
+        if text == "1" || text.eq_ignore_ascii_case("true") {
+            return true;
+        }
+        if text == "0" || text.eq_ignore_ascii_case("false") {
+            return false;
+        }
+    }
+    let is_omarchy = std::env::var_os("OMARCHY_PATH").is_some_and(|v| !v.is_empty())
+        || std::path::Path::new("/usr/share/omarchy").is_dir()
+        || std::fs::read_to_string("/etc/os-release").is_ok_and(|c| is_omarchy_os_release(&c));
+    if !is_omarchy {
+        return false;
+    }
+    let shell_path = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join(".config")))
+        .map(|base| base.join("omarchy").join("shell.json"));
+    match shell_path.and_then(|p| std::fs::read_to_string(p).ok()) {
+        Some(json) => omarchy_bar_is_top(&json),
+        None => true,
+    }
+}
+
 impl WaylandState {
+    fn publish_bar_state(&mut self, visible: bool, width: u32, height: u32) {
+        if !self.overlap_top_bar {
+            return;
+        }
+        let next = (visible, width, height);
+        if self.bar_state_last == Some(next) {
+            return;
+        }
+        self.bar_state_last = Some(next);
+        if let Some(path) = omarchy_bar_state_path() {
+            let _ = std::fs::write(path, format_bar_state(visible, width, height));
+        }
+    }
+
     fn emit(&self, ev: Event) {
         let _ = self.proxy.send_event(UserEvent::Wayland(ev));
     }
@@ -355,9 +427,10 @@ impl WaylandState {
     fn create_managed(&self, output_id: Option<u32>, namespace: &str, interactivity: KeyboardInteractivity, initial_size: (u32, u32)) -> ManagedSurface {
         let surface = self.compositor.create_surface(&self.qh);
         let wl_out = self.wl_output_by_id(output_id);
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Top, Some(namespace), wl_out.as_ref());
+        let (layer_level, exclusive_zone) = layer_placement(self.overlap_top_bar);
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, layer_level, Some(namespace), wl_out.as_ref());
         layer.set_anchor(Anchor::TOP);
-        layer.set_exclusive_zone(0);
+        layer.set_exclusive_zone(exclusive_zone);
         layer.set_keyboard_interactivity(interactivity);
         let (lw, lh) = (initial_size.0.max(1), initial_size.1.max(1));
         layer.set_size(lw, lh);
@@ -386,6 +459,8 @@ impl WaylandState {
                 if !self.primary_visible {
                     return;
                 }
+                let (lw, lh) = (frame.logical_size.0.max(1), frame.logical_size.1.max(1));
+                self.publish_bar_state(true, lw, lh);
                 if self.primary.is_none() {
                     let inter = if self.primary_keyboard_focus { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
                     let mut m = self.create_managed(self.primary_output_id, "sky-island", inter, frame.logical_size);
@@ -403,10 +478,12 @@ impl WaylandState {
                 self.primary_visible = visible;
                 if !visible {
                     self.primary = None;
+                    self.publish_bar_state(false, 0, 0);
                     let _ = self.conn.flush();
                 } else if self.primary.is_none() {
                     let inter = if self.primary_keyboard_focus { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
                     self.primary = Some(self.create_managed(self.primary_output_id, "sky-island", inter, (172, 28)));
+                    self.publish_bar_state(true, 172, 28);
                     let _ = self.conn.flush();
                 }
             }
@@ -522,6 +599,7 @@ impl WaylandState {
                 }
                 self.primary = None;
                 self.mirrors.clear();
+                self.publish_bar_state(false, 0, 0);
                 let _ = self.conn.flush();
                 if let Some(sig) = &self.loop_signal {
                     sig.stop();
@@ -1205,5 +1283,21 @@ mod tests {
         assert_eq!(evdev_to_key(30, false), Some((Key::Character("a".into()), Some("a".into()))));
         assert_eq!(evdev_to_key(30, true), Some((Key::Character("A".into()), Some("A".into()))));
         assert_eq!(evdev_to_key(2, true), Some((Key::Character("!".into()), Some("!".into()))));
+    }
+
+    #[test]
+    fn omarchy_detection_and_layer_placement_behave_as_expected() {
+        assert!(is_omarchy_os_release("NAME=\"Omarchy\"\nID=omarchy\n"));
+        assert!(is_omarchy_os_release("ID=\"omarchy\"\n"));
+        assert!(!is_omarchy_os_release("ID=arch\n"));
+
+        assert!(omarchy_bar_is_top(r#"{"bar":{"position":"top"}}"#));
+        assert!(omarchy_bar_is_top(r#"{"bar":{}}"#));
+        assert!(!omarchy_bar_is_top(r#"{"bar":{"position":"bottom"}}"#));
+
+        assert_eq!(layer_placement(true), (Layer::Overlay, -1));
+        assert_eq!(layer_placement(false), (Layer::Top, 0));
+        assert_eq!(format_bar_state(true, 155, 25), r#"{"visible":true,"width":155,"height":25}"#);
+        assert_eq!(format_bar_state(false, 0, 0), r#"{"visible":false,"width":0,"height":0}"#);
     }
 }
