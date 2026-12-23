@@ -2,9 +2,8 @@
 //! natively (not scaled down from one big picture), so the small ones stay crisp. Run with
 //! `cargo run --example make_icon`; the result is embedded by build.rs.
 //!
-//! It also writes `assets/logo.png` (the logo for the README) and the two pictures shown inside the
-//! installer (`installer/wizard-large.png` and `installer/wizard-small.png`). Pass a folder as the first argument to also write each icon size
-//! as a PNG, for previewing.
+//! It also writes `assets/logo.png` (the logo for the README and the packages). Pass a folder as the
+//! first argument to also write each icon size as a PNG, for previewing.
 
 #[path = "../src/appicon.rs"]
 mod appicon;
@@ -46,12 +45,6 @@ fn main() {
     // The logo as a PNG for the README, drawn large so it stays sharp when scaled down.
     std::fs::write("assets/logo.png", png(512)).expect("write assets/logo.png");
     println!("wrote assets/logo.png");
-
-    // Installer wizard pictures, drawn at twice the size Inno Setup shows them so they stay sharp on
-    // high-DPI screens (164x314 and 55x58 at 100%).
-    appicon::wizard_banner(328, 628).save_png("installer/wizard-large.png").expect("write wizard-large.png");
-    appicon::pixmap(110).save_png("installer/wizard-small.png").expect("write wizard-small.png");
-    println!("wrote installer/wizard-large.png and installer/wizard-small.png");
 
     if let Some(dir) = std::env::args().nth(1) {
         for (size, data) in &images {
