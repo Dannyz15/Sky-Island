@@ -14,7 +14,6 @@
 /deny.toml           @Dannyz15
 
 # The installer and the Microsoft Store package
-/installer/          @Dannyz15
 /packaging/          @Dannyz15
 /src/package.rs      @Dannyz15
 

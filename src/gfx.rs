@@ -210,23 +210,6 @@ fn shadow_layers(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, spread
     }
 }
 
-/// Keep only what of `pm` lies inside the shape drawn on `shape` (by its alpha), `pm` lying at (`dx`, `dy`) on it.
-pub fn clip_to(pm: &mut Pixmap, shape: &Pixmap, dx: i32, dy: i32) {
-    let (w, sw, sh) = (pm.width() as i32, shape.width() as i32, shape.height() as i32);
-    let mask = shape.pixels();
-    for (i, px) in pm.pixels_mut().iter_mut().enumerate() {
-        if px.alpha() == 0 {
-            continue;
-        }
-        let (x, y) = (i as i32 % w + dx, i as i32 / w + dy);
-        let m = if x >= 0 && y >= 0 && x < sw && y < sh { mask[(y * sw + x) as usize].alpha() as u32 } else { 0 };
-        if m < 255 {
-            let k = |v: u8| ((v as u32 * m + 127) / 255) as u8;
-            *px = tiny_skia::PremultipliedColorU8::from_rgba(k(px.red()), k(px.green()), k(px.blue()), k(px.alpha())).unwrap_or(tiny_skia::PremultipliedColorU8::TRANSPARENT);
-        }
-    }
-}
-
 /// Blur a picture in place by about `r` pixels (two box passes each way, close to a gaussian). Works on the
 /// premultiplied pixels directly, so clear areas stay clear. Used for the open notch's content coming in from a blur.
 pub fn blur(pm: &mut Pixmap, r: usize) {

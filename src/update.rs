@@ -414,7 +414,9 @@ pub fn launch(path: &std::path::Path, asset: &Asset) -> bool {
             let _ = fs::remove_file(path);
             return false;
         }
-        let started = std::process::Command::new(path).spawn().is_ok();
+        // `/P` runs the setup without its pages (only a progress window), over the copy that is installed, and `/R`
+        // starts the app again when it is done (see packaging/windows/installer.nsi).
+        let started = std::process::Command::new(path).args(["/P", "/R"]).spawn().is_ok();
         drop(file);
         started
     }

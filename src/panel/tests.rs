@@ -201,11 +201,11 @@ fn every_setting_is_on_exactly_one_page() {
             }
         }
     }
-    assert_eq!(toggles.len(), 40, "all forty switches: {toggles:?}");
+    assert_eq!(toggles.len(), 36, "all thirty-six switches: {toggles:?}");
     for (i, a) in toggles.iter().enumerate() {
         assert!(!toggles[i + 1..].contains(a), "{a:?} is on two pages");
     }
-    assert_eq!(segs.len(), 12);
+    assert_eq!(segs.len(), 11);
     assert_eq!(slides.len(), 11, "the master volume and one for each of the four parts");
     assert_eq!(picks, 4, "a sound file for each of the four parts");
 }
@@ -261,7 +261,7 @@ fn slider_text_is_readable() {
 fn the_choice_lists_match_the_settings() {
     assert_eq!(THEME_NAMES.len(), ThemeMode::ALL.len());
     assert_eq!(LOOK_NAMES.len(), NotchShape::ALL.len());
-    assert_eq!(GLASS_NAMES.len(), NotchGlass::ALL.len());
+    assert_eq!(GLASS_NAMES.len(), NotchGlass::OFFERED.len());
     assert_eq!(seg_weights(Seg::Glass).len(), GLASS_NAMES.len());
     assert_eq!(seg_weights(Seg::Look).len(), LOOK_NAMES.len());
     assert_eq!(MOTION_NAMES.len(), Motion::ALL.len());

@@ -83,6 +83,13 @@ pub enum NotchGlass {
 impl NotchGlass {
     pub const ALL: [NotchGlass; 4] = [NotchGlass::Off, NotchGlass::Clear, NotchGlass::Smoky, NotchGlass::Black];
 
+    /// The ones Settings offers. Clear and Smoky glass show what is behind the notch, and on Linux the app cannot
+    /// see that (Wayland does not let one program look at the others), so they are not offered there.
+    #[cfg(not(target_os = "linux"))]
+    pub const OFFERED: &'static [NotchGlass] = &Self::ALL;
+    #[cfg(target_os = "linux")]
+    pub const OFFERED: &'static [NotchGlass] = &[NotchGlass::Off, NotchGlass::Black];
+
     fn name(self) -> &'static str {
         match self {
             NotchGlass::Off => "off",
@@ -473,14 +480,6 @@ pub struct Settings {
     pub closed_edge: bool,
     /// The bars follow the real loudness of the sound the PC plays (`loopback.rs`), not a made-up beat.
     pub closed_sound: bool,
-    /// The liquid animation (all off at first), each part on its own: a drop running down as it opens, the music and notices in bubbles
-    /// of their own, the edge swelling towards the mouse, and opening like jelly. With `liquid_glass_only` only while
-    /// the notch is glass.
-    pub liquid_drip: bool,
-    pub liquid_bubbles: bool,
-    pub liquid_bulge: bool,
-    pub liquid_jelly: bool,
-    pub liquid_glass_only: bool,
     /// Look up the lyrics of what plays on LRCLIB (its title, artist and length are sent there). Off, only lyrics
     /// already saved on this PC show.
     pub lyrics_online: bool,
@@ -585,11 +584,6 @@ impl Default for Settings {
             closed_spin: true,
             closed_edge: true,
             closed_sound: true,
-            liquid_drip: false,
-            liquid_bubbles: false,
-            liquid_bulge: false,
-            liquid_jelly: false,
-            liquid_glass_only: false,
             lyrics_online: true,
             open_on_click: false,
             week_monday: true,
@@ -672,11 +666,6 @@ on_off_settings!(
     closed_spin,
     closed_edge,
     closed_sound,
-    liquid_drip,
-    liquid_bubbles,
-    liquid_bulge,
-    liquid_jelly,
-    liquid_glass_only,
     lyrics_online,
     open_on_click,
     week_monday,
@@ -711,6 +700,10 @@ on_off_settings!(
 impl Settings {
     /// Work out `look` again after `shape` or `glass` changed.
     pub fn set_look(&mut self) {
+        // A glass that is not offered here (Clear or Smoky on Linux, see `NotchGlass::OFFERED`) becomes no glass.
+        if !NotchGlass::OFFERED.contains(&self.glass) {
+            self.glass = NotchGlass::Off;
+        }
         self.look = NotchLook::of(self.shape, self.glass);
     }
 
@@ -1157,11 +1150,6 @@ mod tests {
             closed_spin: false,
             closed_edge: false,
             closed_sound: false,
-            liquid_drip: true,
-            liquid_bubbles: true,
-            liquid_bulge: true,
-            liquid_jelly: true,
-            liquid_glass_only: true,
             lyrics_online: false,
             open_on_click: true,
             week_monday: false,
@@ -1198,10 +1186,11 @@ mod tests {
             place: Some(Place { name: "Kuala Lumpur, Malaysia".into(), lat: 3.15, lon: 101.69, tz: "Asia/Kuala_Lumpur".into(), cc: "MY".into() }),
             theme: ThemeMode::System,
             shape: NotchShape::Floating,
-            glass: NotchGlass::Smoky,
+            // Black: a glass every platform offers (Clear and Smoky are not offered on Linux).
+            glass: NotchGlass::Black,
             glass_clear: 80,
             glass_frost: 15,
-            look: NotchLook::FloatingSmoky,
+            look: NotchLook::FloatingBlack,
             motion: Motion::Snappy,
             open_delay: 150,
             close_delay: 400,
@@ -1287,7 +1276,11 @@ mod tests {
         assert_eq!(Settings::from_json(&json!({ "shape": "round", "glass": "glassy" })).look, NotchLook::Classic, "unknown names keep the default");
         // One "look" for both, from an earlier test build.
         assert_eq!(Settings::from_json(&json!({ "look": "classic" })).look, NotchLook::Classic);
-        assert_eq!(Settings::from_json(&json!({ "look": "floating" })).look, NotchLook::Floating);
+        let floating = Settings::from_json(&json!({ "look": "floating" })).look;
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(floating, NotchLook::Floating);
+        #[cfg(target_os = "linux")]
+        assert_eq!(floating, NotchLook::FloatingSolid, "clear glass is not offered on Linux");
         for shape in NotchShape::ALL {
             assert_eq!(NotchShape::from_name(shape.name()), Some(shape));
             for glass in NotchGlass::ALL {
@@ -1296,6 +1289,19 @@ mod tests {
                 assert_eq!(NotchLook::of(shape, glass).glassy_controls(), glass != NotchGlass::Off);
             }
         }
+    }
+
+    #[test]
+    fn a_glass_that_is_not_offered_here_becomes_no_glass() {
+        for glass in NotchGlass::ALL {
+            let saved = Settings::from_json(&json!({ "glass": glass.name() }));
+            let expected = if NotchGlass::OFFERED.contains(&glass) { glass } else { NotchGlass::Off };
+            assert_eq!(saved.glass, expected, "{glass:?}");
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(NotchGlass::OFFERED, &[NotchGlass::Off, NotchGlass::Black]);
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(NotchGlass::OFFERED, &NotchGlass::ALL);
     }
 
     #[test]

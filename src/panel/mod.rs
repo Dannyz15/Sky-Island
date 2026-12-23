@@ -1,5 +1,5 @@
 //! The Sky Island settings window: an ordinary Windows window with a sidebar of pages in sections (General,
-//! Appearance, Notices; Notch: Behaviour, Closed notch, Liquid; Tabs: Tabs, Music, Weather & Prayer, Timer & Sounds, Calendar,
+//! Appearance, Notices; Notch: Behaviour, Closed notch; Tabs: Tabs, Music, Weather & Prayer, Timer & Sounds, Calendar,
 //! Shelf & Clipboard; About) and the settings of the chosen page on the right, grouped in cards.
 //! It holds every setting, including the ones that do not fit in the notch.
 //!

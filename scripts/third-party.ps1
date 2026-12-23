@@ -4,6 +4,9 @@
 #
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File scripts\third-party.ps1
 # scripts\package.ps1 runs it too, so the file is never older than the dependency list.
+#   -Linux   write THIRD-PARTY-LICENSES-linux.txt instead: the crates built into the Linux program, which the Linux
+#            packages carry (run `cargo fetch` first so their sources are on this computer)
+param([switch]$Linux)
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -12,7 +15,9 @@ $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USER
 $sources = @(Get-ChildItem (Join-Path $cargoHome 'registry\src') -Directory)
 if ($sources.Count -eq 0) { throw "No crates found in $cargoHome\registry\src. Run cargo build first." }
 
-$tree = cargo tree --locked -e normal --target x86_64-pc-windows-msvc --prefix none -f '{p}|{l}|{r}'
+$target = if ($Linux) { 'x86_64-unknown-linux-gnu' } else { 'x86_64-pc-windows-msvc' }
+$outFile = if ($Linux) { 'THIRD-PARTY-LICENSES-linux.txt' } else { 'THIRD-PARTY-LICENSES.txt' }
+$tree = cargo tree --locked -e normal --target $target --prefix none -f '{p}|{l}|{r}'
 if ($LASTEXITCODE -ne 0) { throw 'cargo tree failed' }
 
 # One entry per crate and version.
@@ -40,6 +45,9 @@ foreach ($crate in ($crates.Values | Sort-Object Name, Version)) {
             $files += Get-ChildItem $dir.FullName -File
         }
     }
+    # A few crates publish no licence file. Their licence (named in Cargo.toml) is kept by hand in packaging\licenses.
+    $own = Join-Path 'packaging\licenses' "$($crate.Name).txt"
+    if ($files.Count -eq 0 -and (Test-Path $own)) { $files += Get-Item $own }
     if ($files.Count -eq 0) { $missing += "$($crate.Name) $($crate.Version)"; continue }
     foreach ($file in $files) {
         $text = ([IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) -replace "`r`n", "`n").Trim()
@@ -79,8 +87,8 @@ foreach ($text in $groups.Keys) {
     [void]$out.AppendLine($text)
 }
 
-[IO.File]::WriteAllText((Join-Path (Get-Location) 'THIRD-PARTY-LICENSES.txt'), ($out.ToString() -replace "`r?`n", "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
-Write-Host "Wrote THIRD-PARTY-LICENSES.txt: $($crates.Count) crates, $($groups.Count) distinct licence texts."
+[IO.File]::WriteAllText((Join-Path (Get-Location) $outFile), ($out.ToString() -replace "`r?`n", "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Wrote ${outFile}: $($crates.Count) crates, $($groups.Count) distinct licence texts."
 if ($missing.Count -gt 0) {
     Write-Warning ("No licence file in the package of: " + ($missing -join ', ') + '. Their licence is named in the list, but add the text by hand.')
 }

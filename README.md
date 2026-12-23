@@ -90,9 +90,9 @@ To update, run a newer setup, or use **Check for updates** in Settings > About. 
 
 Hover over the notch at the top edge of your screen to open it. Move away and it closes. It also pops up briefly when something changes on your PC, such as the volume or the battery.
 
-Choose its shape in Settings > Appearance > **Notch look**, joined to the top of the screen (Classic) or a pill floating just below it, and what it is made of in **Glass**: no glass, clear or smoky liquid glass that shows, blurred, what is behind it, or black glass. **Transparency** and **Frost** set how see-through the glass is and how blurred what shows through it is. Settings > **Liquid** adds liquid effects, each on its own: a drop running down as it opens, the music and notices in bubbles of their own, the edge swelling towards the mouse, and opening like jelly. They are all off at first.
+Choose its shape in Settings > Appearance > **Notch look**, joined to the top of the screen (Classic) or a pill floating just below it, and what it is made of in **Glass**: no glass, clear or smoky liquid glass that shows, blurred, what is behind it, or black glass. **Transparency** and **Frost** set how see-through the glass is and how blurred what shows through it is.
 
-Closed, the notch shows the clock, or a pair of blinking eyes in one of ten styles. While a song plays it also shows the album cover as a spinning record, with a ring that fills as the song goes on, and five bars that rise and fall with the real loudness of the music. Choose the look in Settings > Closed notch.
+Closed, the notch shows the clock, or a pair of blinking eyes in one of nineteen styles. While a song plays it also shows the album cover as a spinning record, with a ring that fills as the song goes on, and five bars that rise and fall with the real loudness of the music. Choose the look in Settings > Closed notch.
 
 ## Questions
 
@@ -125,7 +125,7 @@ Settings > Behaviour > **Show on**: it shows a small map of the screens that are
 <details>
 <summary>How do I change the eyes, or turn off the record and the bars?</summary>
 
-Settings > Closed notch. **Eye style** is a grid of ten styles; pick one to see it on the notch. **Show music** turns the record and the bars off, or you can keep it and switch off **Moving bars**, **Spinning record** or **Edge glow** one by one. **Bars follow the sound** makes the bars listen to the sound your PC plays; switched off, they move to a made-up beat.
+Settings > Closed notch. **Eye style** is a grid of nineteen styles; pick one to see it on the notch. **Show music** turns the record and the bars off, or you can keep it and switch off **Moving bars**, **Spinning record** or **Edge glow** one by one. **Bars follow the sound** makes the bars listen to the sound your PC plays; switched off, they move to a made-up beat.
 </details>
 
 <details>
@@ -189,7 +189,7 @@ You need:
 - Windows 10 or 11 (64-bit).
 - [Rust](https://rustup.rs/) through rustup. The exact compiler version is set in `rust-toolchain.toml`, and rustup installs it by itself the first time you run `cargo` in the project.
 - The Visual Studio Build Tools with the **Desktop development with C++** workload (the linker and the Windows SDK, which also puts the icon and version information into the exe).
-- To make the setup program only: [Inno Setup 7](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup.7`).
+- To make the installers only: [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) (`cargo install cargo-packager --version 0.11.8 --locked`). It downloads the NSIS and WiX tools it needs by itself.
 
 ```
 git clone https://github.com/Dannyz15/Sky-Island.git
@@ -205,13 +205,14 @@ cargo run --release
 | Check the code the way the project's CI does | `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` |
 | Format the code (one style for everything, set in `rustfmt.toml`) | `cargo fmt` |
 | Check the crates for known problems, licences and sources | `cargo install cargo-deny --locked`, then `cargo deny check` (settings in `deny.toml`) |
-| Make the setup program, `dist\Sky-Island-Setup-<version>.exe` | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+| Make the Windows setup and Windows Installer package, `dist\Sky-Island-Setup-<version>.exe` and `dist\Sky-Island-<version>.msi` | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+| Make the Linux packages (AppImage, .deb, Pacman), on Linux | `bash scripts/package-linux.sh` (the CI job "Linux packages" does the same and adds the SHA-256 files) |
 | Make the Microsoft Store package, `dist\Sky-Island-<version>.0.msix` (unsigned; the Store signs it) | `powershell -ExecutionPolicy Bypass -File scripts\package-store.ps1` |
 
 To try a build without touching your own settings, shelf and to-do list, start it with another data folder: in a terminal run `set APPDATA=C:\temp\sky-test` and then the program. Its data goes in `C:\temp\sky-test\Sky-Island`, and it can run next to the copy you normally use.
 
-The version number is in two places that must match, `Cargo.toml` and `installer\sky-island.iss`; CI checks this. The app's update check only offers a release that has `Sky-Island-Setup-<version>.exe` attached.
+The version number is in two places that must match, `Cargo.toml` and `Packager.toml`; CI checks this. The app's update check only offers a release that has `Sky-Island-Setup-<version>.exe` attached.
 
 ## License
 
-Released under the [MIT License](LICENSE). The crates it is built with, and their licences, are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+Released under the [MIT License](LICENSE). The crates it is built with, and their licences, are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) (Windows) and [THIRD-PARTY-LICENSES-linux.txt](THIRD-PARTY-LICENSES-linux.txt) (Linux).

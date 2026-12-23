@@ -14,11 +14,11 @@ adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]  https://github.com/oyvindln/adler2
 allocator-api2 0.2.22  [MIT OR Apache-2.0]  https://github.com/zakarumych/allocator-api2
 arrayref 0.3.9  [BSD-2-Clause]  https://github.com/droundy/arrayref
 arrayvec 0.7.9  [MIT OR Apache-2.0]  https://github.com/bluss/arrayvec
-aws-lc-rs 1.19.0  [ISC AND (Apache-2.0 OR ISC)]  https://github.com/aws/aws-lc-rs
-aws-lc-sys 0.47.0  [ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)]  https://github.com/aws/aws-lc-rs
+aws-lc-rs 1.20.0  [ISC AND (Apache-2.0 OR ISC)]  https://github.com/aws/aws-lc-rs
+aws-lc-sys 0.48.0  [ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)]  https://github.com/aws/aws-lc-rs
 base64 0.23.1  [MIT OR Apache-2.0]  https://github.com/marshallpierce/rust-base64
 bitflags 2.13.2  [MIT OR Apache-2.0]  https://github.com/bitflags/bitflags
-block-buffer 0.12.2  [MIT OR Apache-2.0]  https://github.com/RustCrypto/utils
+block-buffer 0.12.3  [MIT OR Apache-2.0]  https://github.com/RustCrypto/utils
 bytemuck 1.25.2  [Zlib OR Apache-2.0 OR MIT]  https://github.com/Lokathor/bytemuck
 byteorder-lite 0.1.0  [Unlicense OR MIT]  https://github.com/image-rs/byteorder-lite
 bytes 1.12.2  [MIT]  https://github.com/tokio-rs/bytes
@@ -51,17 +51,17 @@ memchr 2.8.4  [Unlicense OR MIT]  https://github.com/BurntSushi/memchr
 miniz_oxide 0.8.9  [MIT OR Zlib OR Apache-2.0]  https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
 miniz_oxide 0.9.1  [MIT OR Zlib OR Apache-2.0]  https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
 moxcms 0.8.2  [BSD-3-Clause OR Apache-2.0]  https://github.com/awxkee/moxcms.git
-muda 0.22.2  [Apache-2.0 OR MIT]  https://github.com/tauri-apps/muda
+muda 0.22.3  [Apache-2.0 OR MIT]  https://github.com/tauri-apps/muda
 num-traits 0.2.19  [MIT OR Apache-2.0]  https://github.com/rust-num/num-traits
 once_cell 1.21.4  [MIT OR Apache-2.0]  https://github.com/matklad/once_cell
 percent-encoding 2.3.2  [MIT OR Apache-2.0]  https://github.com/servo/rust-url/
 pin-project-lite 0.2.19  [Apache-2.0 OR MIT]  https://github.com/taiki-e/pin-project-lite
 png 0.18.1  [MIT OR Apache-2.0]  https://github.com/image-rs/image-png
 proc-macro2 1.0.107  [MIT OR Apache-2.0]  https://github.com/dtolnay/proc-macro2
-pxfm 0.2.1  [BSD-3-Clause OR Apache-2.0]  https://github.com/awxkee/pxfm
+pxfm 0.2.3  [BSD-3-Clause OR Apache-2.0]  https://github.com/awxkee/pxfm
 quote 1.0.47  [MIT OR Apache-2.0]  https://github.com/dtolnay/quote
 raw-window-handle 0.6.2  [MIT OR Apache-2.0 OR Zlib]  https://github.com/rust-windowing/raw-window-handle
-rustls 0.23.48  [Apache-2.0 OR ISC OR MIT]  https://github.com/rustls/rustls
+rustls 0.23.49  [Apache-2.0 OR ISC OR MIT]  https://github.com/rustls/rustls
 rustls-pki-types 1.16.0  [MIT OR Apache-2.0]  https://github.com/rustls/pki-types
 rustls-webpki 0.103.17  [ISC]  https://github.com/rustls/webpki
 serde 1.0.230  [MIT OR Apache-2.0]  https://github.com/serde-rs/serde
@@ -75,13 +75,13 @@ strict-num 0.1.1  [MIT]  https://github.com/RazrFalcon/strict-num
 subtle 2.6.1  [BSD-3-Clause]  https://github.com/dalek-cryptography/subtle
 syn 2.0.119  [MIT OR Apache-2.0]  https://github.com/dtolnay/syn
 syn 3.0.10  [MIT OR Apache-2.0]  https://github.com/dtolnay/syn
-thiserror 2.0.21  [MIT OR Apache-2.0]  https://github.com/dtolnay/thiserror
-thiserror-impl 2.0.21  [MIT OR Apache-2.0]  https://github.com/dtolnay/thiserror
+thiserror 2.0.24  [MIT OR Apache-2.0]  https://github.com/dtolnay/thiserror
+thiserror-impl 2.0.24  [MIT OR Apache-2.0]  https://github.com/dtolnay/thiserror
 tiny-skia 0.12.0  [BSD-3-Clause]  https://github.com/linebender/tiny-skia
 tiny-skia-path 0.12.0  [BSD-3-Clause]  https://github.com/linebender/tiny-skia/tree/master/path
-tracing 0.1.44  [MIT]  https://github.com/tokio-rs/tracing
-tracing-core 0.1.36  [MIT]  https://github.com/tokio-rs/tracing
-tray-icon 0.28.0  [MIT OR Apache-2.0]  https://github.com/tauri-apps/tray-icon
+tracing 0.1.45  [MIT]  https://github.com/tokio-rs/tracing
+tracing-core 0.1.37  [MIT]  https://github.com/tokio-rs/tracing
+tray-icon 0.29.0  [MIT OR Apache-2.0]  https://github.com/tauri-apps/tray-icon
 ttf-parser 0.25.1  [MIT OR Apache-2.0]  https://github.com/harfbuzz/ttf-parser
 typenum 1.20.1  [MIT OR Apache-2.0]  https://github.com/paholg/typenum
 unicode-ident 1.0.27  [(MIT OR Apache-2.0) AND Unicode-3.0]  https://github.com/dtolnay/unicode-ident
@@ -113,8 +113,8 @@ winit 0.30.13  [Apache-2.0]  https://github.com/rust-windowing/winit
 winreg 0.56.0  [MIT]  https://github.com/gentoo90/winreg-rs
 zeroize 1.9.2  [Apache-2.0 OR MIT]  https://github.com/RustCrypto/utils
 zmij 1.0.23  [MIT]  https://github.com/dtolnay/zmij
-zune-core 0.5.4  [MIT OR Apache-2.0 OR Zlib]  https://github.com/etemesi254/zune-image
-zune-jpeg 0.5.15  [MIT OR Apache-2.0 OR Zlib]  https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+zune-core 0.5.6  [MIT OR Apache-2.0 OR Zlib]  https://github.com/etemesi254/zune-image
+zune-jpeg 0.5.19  [MIT OR Apache-2.0 OR Zlib]  https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 
 Licence texts
 -------------
@@ -343,7 +343,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-Used by: adler2 2.0.1, allocator-api2 0.2.22, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_json 1.0.157, smol_str 0.2.2, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf8-zero 0.8.1, zmij 1.0.23
+Used by: adler2 2.0.1, allocator-api2 0.2.22, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_json 1.0.157, smol_str 0.2.2, syn 2.0.119, syn 3.0.10, thiserror 2.0.24, thiserror-impl 2.0.24, unicode-ident 1.0.27, utf8-zero 0.8.1, zmij 1.0.23
 ================================================================================
 
 Permission is hereby granted, free of charge, to any
@@ -371,7 +371,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Used by: allocator-api2 0.2.22, itoa 1.0.19, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf8-zero 0.8.1
+Used by: allocator-api2 0.2.22, itoa 1.0.19, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 2.0.24, thiserror-impl 2.0.24, unicode-ident 1.0.27, utf8-zero 0.8.1
 ================================================================================
 
 Apache License
@@ -583,7 +583,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Used by: arrayvec 0.7.9, base64 0.23.1, bitflags 2.13.2, cfg-if 1.0.5, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, equivalent 1.0.3, flate2 1.1.11, hashbrown 0.15.5, httparse 1.10.1, keyboard-types 0.8.3, log 0.4.35, muda 0.22.2, num-traits 0.2.19, once_cell 1.21.4, percent-encoding 2.3.2, png 0.18.1, rustls 0.23.48, smol_str 0.2.2, tray-icon 0.28.0, ttf-parser 0.25.1, unicode-segmentation 1.14.0
+Used by: arrayvec 0.7.9, base64 0.23.1, bitflags 2.13.2, cfg-if 1.0.5, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, equivalent 1.0.3, flate2 1.1.11, hashbrown 0.15.5, httparse 1.10.1, keyboard-types 0.8.3, log 0.4.35, muda 0.22.3, num-traits 0.2.19, once_cell 1.21.4, percent-encoding 2.3.2, png 0.18.1, rustls 0.23.49, smol_str 0.2.2, tray-icon 0.29.0, ttf-parser 0.25.1, unicode-segmentation 1.14.0
 ================================================================================
 
 Apache License
@@ -819,7 +819,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Used by: aws-lc-rs 1.19.0
+Used by: aws-lc-rs 1.20.0
 ================================================================================
 
 SPDX-License-Identifier: ISC AND (Apache-2.0 OR ISC)
@@ -1026,7 +1026,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
-Used by: aws-lc-sys 0.47.0
+Used by: aws-lc-sys 0.48.0
 ================================================================================
 
 AWS Libcrypto (AWS-LC)
@@ -1403,7 +1403,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Used by: block-buffer 0.12.2, const-oid 0.10.3, cpufeatures 0.3.2, crypto-common 0.2.2, digest 0.11.3, hybrid-array 0.4.16, sha2 0.11.3
+Used by: block-buffer 0.12.3, const-oid 0.10.3, cpufeatures 0.3.2, crypto-common 0.2.2, digest 0.11.3, hybrid-array 0.4.16, sha2 0.11.3
 ================================================================================
 
 Apache License
@@ -1609,7 +1609,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-Used by: block-buffer 0.12.2
+Used by: block-buffer 0.12.3
 ================================================================================
 
 Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -4171,7 +4171,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ================================================================================
-Used by: moxcms 0.8.2, pxfm 0.2.1
+Used by: moxcms 0.8.2, pxfm 0.2.3
 ================================================================================
 
 Apache License
@@ -4377,7 +4377,7 @@ Apache License
    limitations under the License.
 
 ================================================================================
-Used by: moxcms 0.8.2, pxfm 0.2.1
+Used by: moxcms 0.8.2, pxfm 0.2.3
 ================================================================================
 
 Copyright (c) Radzivon Bartoshyk. All rights reserved.
@@ -4408,7 +4408,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Used by: muda 0.22.2, tray-icon 0.28.0
+Used by: muda 0.22.3, tray-icon 0.29.0
 ================================================================================
 
 MIT License
@@ -4434,7 +4434,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Used by: muda 0.22.2
+Used by: muda 0.22.3
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -4560,7 +4560,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ================================================================================
-Used by: rustls 0.23.48
+Used by: rustls 0.23.49
 ================================================================================
 
 ISC License (ISC)
@@ -4580,7 +4580,7 @@ ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 ================================================================================
-Used by: rustls 0.23.48
+Used by: rustls 0.23.49
 ================================================================================
 
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -5252,7 +5252,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Used by: tracing 0.1.44, tracing-core 0.1.36
+Used by: tracing 0.1.45, tracing-core 0.1.37
 ================================================================================
 
 Copyright (c) 2019 Tokio Contributors
@@ -5282,7 +5282,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Used by: tray-icon 0.28.0
+Used by: tray-icon 0.29.0
 ================================================================================
 
 SPDXVersion: SPDX-2.1
@@ -5660,7 +5660,7 @@ Used by: untrusted 0.9.0
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
-Used by: ureq 3.6.0, ureq-proto 0.7.2, zeroize 1.9.2, zune-core 0.5.4, zune-jpeg 0.5.15
+Used by: ureq 3.6.0, ureq-proto 0.7.2, zeroize 1.9.2, zune-core 0.5.6, zune-jpeg 0.5.19
 ================================================================================
 
 Apache License
@@ -6256,7 +6256,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Used by: zune-core 0.5.4, zune-jpeg 0.5.15
+Used by: zune-core 0.5.6, zune-jpeg 0.5.19
 ================================================================================
 
 MIT License
@@ -6282,7 +6282,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Used by: zune-core 0.5.4, zune-jpeg 0.5.15
+Used by: zune-core 0.5.6, zune-jpeg 0.5.19
 ================================================================================
 
 zlib License

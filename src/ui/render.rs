@@ -173,11 +173,7 @@ impl App {
         // is at rest (fully open or closed) it is drawn once and copied in the following frames.
         let fw = w.get() as f32;
         let open = self.spring.progress.clamp(0.0, 1.0) as f32;
-        // The liquid parts of the outline: the drop while it opens, bubbles, the swelling towards the mouse.
-        let liquid = self.liquid(s, fw, true);
-        let body = self.glass_body((full_w.get(), h.get()), s, ear, gap as f32, room as f32, open, liquid);
-        // The body ends above the drop running down below it.
-        let body_h = (ch.get() as f32 - liquid.drip).max(1.0);
+        let body = self.glass_body((full_w.get(), h.get()), s, ear, gap as f32, room as f32, open);
 
         // Fade the content in as the notch opens, easing in and out so it does not pop in or stop short, and bring it in
         // from a blur. The same for every look.
@@ -208,7 +204,7 @@ impl App {
                         layer = small;
                     }
                     gfx::blur(&mut layer, (r / f as f32).round() as usize);
-                    let (k, f) = ((fw / lw as f32).min(body_h / lh as f32) * (0.94 + 0.06 * p), f as f32);
+                    let (k, f) = ((fw / lw as f32).min(ch.get() as f32 / lh as f32) * (0.94 + 0.06 * p), f as f32);
                     let at = Transform::from_scale(k * f, k * f).post_translate((fw - lw as f32 * k) / 2.0, 0.0);
                     let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
                     pixmap.draw_pixmap(0, 0, layer.as_ref(), &paint, at, None);
@@ -226,12 +222,8 @@ impl App {
         let notice_alpha = ov * closed_fade;
         self.draw_closed_content(&mut pixmap, s, fw, collapsed_alpha, notice_alpha);
 
-        // Put what is on the notch in the middle of the window, over its body. While the outline is liquid (a drop
-        // running down, bubbles) what is on it is kept inside the outline.
+        // Put what is on the notch in the middle of the window, over its body.
         let Some(mut out) = body.or_else(|| Pixmap::new(full_w.get(), h.get())) else { return };
-        if liquid.drip > 0.0 || liquid.bubbles.is_some() {
-            gfx::clip_to(&mut pixmap, &out, ear as i32, gap as i32);
-        }
         gfx::blit_over(&mut out, &pixmap, ear as i32, gap as i32);
 
         #[cfg(target_os = "linux")]
@@ -292,9 +284,7 @@ impl App {
         pixmap.fill(Color::TRANSPARENT);
         self.draw_closed_content(&mut pixmap, s, w as f32, (1.0 - ov) as f32, ov as f32);
         let mut out = Pixmap::new(full_w, h + gap)?;
-        // Nothing is copied from behind the copies; their glass shows a plain dark (or light) background. The swelling
-        // towards the mouse is only on the notch the mouse is over.
-        let liquid = self.liquid(s, w as f32, false);
+        // Nothing is copied from behind the copies; their glass shows a plain dark (or light) background.
         let g = crate::glass::Glass {
             look,
             light: self.light(),
@@ -308,26 +298,22 @@ impl App {
             wash: None,
             room: 0.0,
             drop: 0.0,
-            liquid,
             clear: self.settings.glass_clear as u8,
         };
         crate::glass::paint(&mut out, &g);
-        if liquid.bubbles.is_some() {
-            gfx::clip_to(&mut pixmap, &out, ear as i32, gap as i32);
-        }
         gfx::blit_over(&mut out, &pixmap, ear as i32, gap as i32);
         Some(out)
     }
 
     /// The glass body of the notch for a window of `size` pixels (flares included), kept while nothing about it changes.
-    fn glass_body(&mut self, size: (u32, u32), s: f32, ear: f32, gap: f32, room: f32, open: f32, liquid: crate::glass::Liquid) -> Option<Pixmap> {
+    fn glass_body(&mut self, size: (u32, u32), s: f32, ear: f32, gap: f32, room: f32, open: f32) -> Option<Pixmap> {
         let look = self.settings.look;
         let backdrop = if crate::glass::wants_backdrop(look) { self.backdrop.as_ref().and_then(|b| b.latest()) } else { None };
         let origin = self.window.as_ref().and_then(|w| w.outer_position().ok()).map_or((0, 0), |p| (p.x, p.y));
         let (sun, bucket) = self.sun();
         let accent = self.accent(self.view);
-        // Kept at rest only: open or closed, no drop hanging, nothing running down or swelling.
-        let still = (open == 0.0 || open >= 1.0) && self.drop_room() == 0.0 && liquid.drip == 0.0 && liquid.bulge.is_none();
+        // Kept at rest only: open or closed, no drop hanging.
+        let still = (open == 0.0 || open >= 1.0) && self.drop_room() == 0.0;
         let key = still.then(|| BodyKey {
             size,
             scale: s.to_bits(),
@@ -338,7 +324,6 @@ impl App {
             backdrop: backdrop.as_ref().map_or(0, |b| b.version),
             sun: bucket,
             origin,
-            liquid,
             room: room.to_bits(),
         });
         if let (Some(key), Some((kept, picture))) = (&key, &self.body)
@@ -363,14 +348,13 @@ impl App {
             wash: (open > 0.0 && look.glassy_controls()).then_some((accent, open)),
             room,
             drop: (self.drop_hang() as f32 * s).min((room - 1.0).max(0.0)),
-            liquid,
             clear: self.settings.glass_clear as u8,
         };
         crate::glass::paint(&mut pm, &g);
         if open > 0.0 {
             // The open notch casts a soft shadow on what is below it (the floating pill all round, below the gap above
             // it; the others from the top edge of the screen). It is part of the body, so it is kept with it at rest.
-            let body_h = (size.1 as f32 - gap - room - liquid.drip).max(1.0);
+            let body_h = (size.1 as f32 - gap - room).max(1.0);
             let (fw, r) = ((size.0 as f32 - 2.0 * ear).max(1.0), (body_h / 2.0).min(30.0 * s));
             let strength = (open * if self.light() { 45.0 } else { 100.0 }) as u8;
             let top = if look.floating() { gap } else { -40.0 * s };
@@ -484,7 +468,6 @@ pub(crate) struct BodyKey {
     backdrop: u64,
     sun: i32,
     origin: (i32, i32),
-    liquid: crate::glass::Liquid,
     room: u32,
 }
 

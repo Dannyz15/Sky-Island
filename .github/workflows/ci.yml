@@ -30,14 +30,14 @@ jobs:
           # A pull request reads the cache but only a push to main writes it, so a pull request cannot leave built
           # programs for later runs.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The installer script has its own copy of the version. If it is not the one in Cargo.toml, the setup that is
-      # built has the wrong name and the app's update check refuses the release.
-      - name: Installer version matches Cargo.toml
+      # Packager.toml (which makes every installer) has its own copy of the version. If it is not the one in Cargo.toml,
+      # the setup that is built has the wrong name and the app's update check refuses the release.
+      - name: Packager version matches Cargo.toml
         shell: pwsh
         run: |
           $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          $setup = (Select-String -Path installer/sky-island.iss -Pattern '#define AppVersion "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          if ($cargo -ne $setup) { throw "Cargo.toml says $cargo but installer/sky-island.iss says $setup" }
+          $packager = (Select-String -Path Packager.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($cargo -ne $packager) { throw "Cargo.toml says $cargo but Packager.toml says $packager" }
           "Both say $cargo"
       # Known security problems, licences and sources of the crates the app is built from (see deny.toml). The tool's own
       # GitHub action only runs on Linux, and this runs on Windows, so the tool is built from its published source: an

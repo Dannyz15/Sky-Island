@@ -1,14 +1,22 @@
+# How Sky Island is packaged, for every platform, by cargo-packager (https://github.com/crabnebula-dev/cargo-packager).
+#   Windows: scripts\package.ps1 makes the setup (NSIS) and the .msi (WiX). It adds the files that go next to the exe
+#            (LICENSE, THIRD-PARTY-LICENSES.txt, README.md) itself, because cargo-packager's `resources` would put
+#            them into the Linux packages too.
+#   Linux:   scripts/package-linux.sh (and the CI job "Linux packages") makes the AppImage, .deb and Pacman package.
+# The version here must be the one in Cargo.toml; CI checks it.
 name = "sky-island"
 productName = "Sky Island"
 version = "1.6.1"
 identifier = "io.github.dannyz15.sky-island"
 description = "A notch for the top of your screen: music with lyrics, timer, water, weather, prayer times, system stats, file shelf, to-do, calendar, clipboard and system notices."
 homepage = "https://github.com/Dannyz15/Sky-Island"
+publisher = "Dannyz15"
+copyright = "Copyright (c) 2026 Dannyz15. MIT License."
 licenseFile = "LICENSE"
 category = "Utility"
 outDir = "dist"
 binariesDir = "target/release"
-icons = ["assets/logo.png"]
+icons = ["assets/logo.png", "assets/icon.ico"]
 
 [[binaries]]
 path = "sky-island"
@@ -18,7 +26,7 @@ main = true
 
 [appimage.files]
 "LICENSE" = "/usr/share/licenses/sky-island/LICENSE"
-"THIRD-PARTY-LICENSES.txt" = "/usr/share/licenses/sky-island/THIRD-PARTY-LICENSES.txt"
+"THIRD-PARTY-LICENSES-linux.txt" = "/usr/share/licenses/sky-island/THIRD-PARTY-LICENSES.txt"
 
 [deb]
 packageName = "sky-island"
@@ -29,11 +37,25 @@ depends = ["libpulse0", "pulseaudio-utils", "xdg-utils", "fontconfig", "libfreet
 
 [deb.files]
 "LICENSE" = "/usr/share/doc/sky-island/LICENSE"
-"THIRD-PARTY-LICENSES.txt" = "/usr/share/doc/sky-island/THIRD-PARTY-LICENSES.txt"
+"THIRD-PARTY-LICENSES-linux.txt" = "/usr/share/doc/sky-island/THIRD-PARTY-LICENSES.txt"
 
 [pacman]
 depends = ["libpulse", "xdg-utils", "fontconfig", "freetype2"]
 
 [pacman.files]
 "LICENSE" = "/usr/share/licenses/sky-island/LICENSE"
-"THIRD-PARTY-LICENSES.txt" = "/usr/share/licenses/sky-island/THIRD-PARTY-LICENSES.txt"
+"THIRD-PARTY-LICENSES-linux.txt" = "/usr/share/licenses/sky-island/THIRD-PARTY-LICENSES.txt"
+
+# Windows setup (Sky-Island-Setup-<version>.exe after scripts\package.ps1 renames it). Installs for the current user
+# only, so no administrator prompt. The template is cargo-packager's own with a few changes, listed at its top.
+[nsis]
+installMode = "currentUser"
+template = "packaging/windows/installer.nsi"
+installerIcon = "assets/icon.ico"
+sidebarImage = "packaging/windows/sidebar.bmp"
+# The uninstaller offers (unticked) to delete the user's data, as the old one did.
+appdataPaths = ["$APPDATA/Sky-Island"]
+
+# Windows Installer package (Sky-Island-<version>.msi). Installs for all users into Program Files (it asks for an
+# administrator), for people and companies that deploy .msi files; the setup above is the usual download.
+[wix]
