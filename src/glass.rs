@@ -1,6 +1,5 @@
 //! The notch's body for every look (Settings > Appearance > Notch look and Glass): drawn from one liquid outline, a
-//! signed distance with smooth joins (the flares where it meets the top of the screen, a notice's drop, and the liquid
-//! effects of Settings > Liquid: a drop running down as it opens, bubbles, a swell towards the mouse). With no glass it
+//! signed distance with smooth joins (the flares where it meets the top of the screen and a notice's drop). With no glass it
 //! is solid; as glass it shows, blurred and with richer colour, what is on the screen behind it (how see-through and
 //! how frosted: the Transparency and Frost settings). Its curved edge bends what lies just outside it and its rim
 //! catches the light (which follows the mouse).
@@ -568,27 +567,6 @@ fn sd_box(px: f32, py: f32, c: (f32, f32), half: (f32, f32), r: f32) -> f32 {
     (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r
 }
 
-/// The liquid parts of the notch's outline, in pixels of the window. All zero or none: the plain shape.
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub struct Liquid {
-    /// While it opens or closes: how far above the bottom of the shape the body ends; a drop runs down into that room.
-    pub drip: f32,
-    /// How much narrower than its room the body is (both sides together), with a round bubble at each end: how far
-    /// their centres are from the middle and their radius. The music's bubbles, and a notice's bubbles running ahead.
-    pub narrow: f32,
-    pub bubbles: Option<(f32, f32)>,
-    /// The bottom edge swelling towards the mouse: where (x) and how far below the edge it reaches.
-    pub bulge: Option<(f32, f32)>,
-}
-
-impl Liquid {
-    /// Whether the shape is still the same on both sides and its distance only falls towards the middle of each row
-    /// (what lets `paint` search each row instead of looking at every pixel).
-    fn simple(&self) -> bool {
-        self.bubbles.is_none() && self.bulge.is_none()
-    }
-}
-
 /// The outline of the glass in a window of `w` x `h` pixels, as a signed distance (negative inside).
 pub struct Shape {
     centre: (f32, f32),
@@ -596,55 +574,32 @@ pub struct Shape {
     r: f32,
     /// How round the join with the top edge is; 0 for the floating pill, which has none.
     join: f32,
-    /// Round blobs flowing into the body (centre, radius, how round the neck is): a notice's drop, the drop that runs
-    /// down while it opens, bubbles and the bulge towards the mouse.
+    /// Round blobs flowing into the body (centre, radius, how round the neck is): a notice's drop.
     blobs: Vec<((f32, f32), f32, f32)>,
-    /// See `Liquid::simple`.
-    simple: bool,
 }
 
 impl Shape {
     /// `ear` is the room on each side of the notch (the flares grow into it), `gap` the room above a floating pill,
     /// `stretch` 0 to 1 while the notch is moving fast (its corners grow rounder, like a liquid). `h` is the height of
-    /// the notch itself; `drop` how far (pixels) a drop hangs below it, which the window has room for under it. `liquid`
-    /// adds the drip, the bubbles and the bulge.
-    pub fn new(w: f32, h: f32, s: f32, ear: f32, gap: f32, stretch: f32, drop: f32, liquid: &Liquid) -> Shape {
-        let body_w = (w - 2.0 * ear - liquid.narrow).max(1.0);
-        // The body ends higher while a drop runs down below it.
-        let drip = liquid.drip.clamp(0.0, (h - gap) * 0.9);
-        let bottom = h - drip;
+    /// the notch itself; `drop` how far (pixels) a drop hangs below it, which the window has room for under it.
+    pub fn new(w: f32, h: f32, s: f32, ear: f32, gap: f32, stretch: f32, drop: f32) -> Shape {
+        let body_w = (w - 2.0 * ear).max(1.0);
         let mut blobs = Vec::new();
         // The drop: a round bead in the middle, as wide as about a third of the notch's height, pulled out below it
         // and joined to it by a soft neck.
         if drop > 0.5 {
-            let r = ((bottom - gap) * 0.36).min(13.0 * s).max(2.0);
-            blobs.push(((w / 2.0, bottom - r * 0.7 + drop), r, r * 1.1));
+            let r = ((h - gap) * 0.36).min(13.0 * s).max(2.0);
+            blobs.push(((w / 2.0, h - r * 0.7 + drop), r, r * 1.1));
         }
-        // The drop running down while it opens: as long as the room below the body, at most a quarter as wide as it.
-        if drip > 0.5 {
-            let r = (drip * 0.6).min(body_w * 0.22).min(44.0 * s).max(1.0);
-            blobs.push(((w / 2.0, h - r), r, r * 1.4));
-        }
-        let mid_y = (gap + bottom) / 2.0;
-        if let Some((off, r)) = liquid.bubbles {
-            for x in [w / 2.0 - off, w / 2.0 + off] {
-                blobs.push(((x, mid_y), r, 5.0 * s));
-            }
-        }
-        if let Some((x, reach)) = liquid.bulge {
-            let r = 10.0 * s;
-            blobs.push(((x, bottom - r + reach), r, 8.0 * s));
-        }
-        let simple = liquid.simple();
         if gap > 0.0 {
-            let bh = (bottom - gap).max(1.0);
+            let bh = (h - gap).max(1.0);
             let r = (bh / 2.0).min(30.0 * s);
-            return Shape { centre: (w / 2.0, gap + bh / 2.0), half: (body_w / 2.0, bh / 2.0), r, join: 0.0, blobs, simple };
+            return Shape { centre: (w / 2.0, gap + bh / 2.0), half: (body_w / 2.0, bh / 2.0), r, join: 0.0, blobs };
         }
         // A box whose top is far above the screen, so its top corners never show, rounded at the bottom.
         const ABOVE: f32 = 400.0;
-        let r = ((bottom / 2.0).min(28.0 * s) * (1.0 + 0.35 * stretch.clamp(0.0, 1.0))).min(bottom / 2.0).min(body_w / 2.0);
-        Shape { centre: (w / 2.0, (bottom - ABOVE) / 2.0), half: (body_w / 2.0, (bottom + ABOVE) / 2.0), r, join: ear.max(1.0), blobs, simple }
+        let r = ((h / 2.0).min(28.0 * s) * (1.0 + 0.35 * stretch.clamp(0.0, 1.0))).min(h / 2.0).min(body_w / 2.0);
+        Shape { centre: (w / 2.0, (h - ABOVE) / 2.0), half: (body_w / 2.0, (h + ABOVE) / 2.0), r, join: ear.max(1.0), blobs }
     }
 
     pub fn sd(&self, x: f32, y: f32) -> f32 {
@@ -709,8 +664,6 @@ pub struct Glass<'a> {
     /// The room below the notch in the window (pixels) and how far a drop hangs into it.
     pub room: f32,
     pub drop: f32,
-    /// The liquid parts of the outline (in pixels).
-    pub liquid: Liquid,
     /// How see-through the glass is (the Transparency setting, 0 to 100).
     pub clear: u8,
 }
@@ -783,7 +736,7 @@ pub fn paint(pm: &mut Pixmap, g: &Glass) {
     let (fw, fh) = (w as f32, h as f32);
     let p = tuned(g.look, g.light, g.clear);
     let s = g.s;
-    let shape = Shape::new(fw, fh - g.room, s, g.ear, g.gap, g.stretch, g.drop, &g.liquid);
+    let shape = Shape::new(fw, fh - g.room, s, g.ear, g.gap, g.stretch, g.drop);
     let bezel = p.bezel * s;
     let fallback = if g.light { [0.9, 0.9, 0.93] } else { [0.07, 0.07, 0.09] };
     // Over a light background a dark glass darkens itself (and a light glass lightens over a dark one).
@@ -878,18 +831,6 @@ pub fn paint(pm: &mut Pixmap, g: &Glass) {
     // One row of the picture.
     let paint_row = |y: usize, row: &mut [PremultipliedColorU8]| {
         let fy = y as f32 + 0.5;
-        if !shape.simple {
-            // Bubbles and the bulge: the row cannot be searched, so each pixel is looked at (only the small closed notch
-            // has them).
-            let (map, _, _) = row_map(fy);
-            let rim_fade = if g.gap > 0.0 { 1.0 } else { (fy / (6.0 * s)).clamp(0.0, 1.0) };
-            for (x, cell) in row.iter_mut().enumerate() {
-                if shape.sd(x as f32 + 0.5, fy) < 0.5 {
-                    *cell = edge(x, y, &map, rim_fade);
-                }
-            }
-            return;
-        }
         let middle = shape.sd(fw / 2.0, fy);
         if middle >= 0.5 {
             return;
@@ -975,7 +916,7 @@ pub fn paint(pm: &mut Pixmap, g: &Glass) {
 #[cfg(test)]
 fn paint_checked(pm: &mut Pixmap, g: &Glass) {
     let (w, h) = (pm.width() as usize, pm.height() as usize);
-    let shape = Shape::new(w as f32, h as f32, g.s, g.ear, g.gap, g.stretch, 0.0, &g.liquid);
+    let shape = Shape::new(w as f32, h as f32, g.s, g.ear, g.gap, g.stretch, 0.0);
     let mut full = Pixmap::new(w as u32, h as u32).unwrap();
     paint(&mut full, g);
     for y in 0..h {
@@ -995,7 +936,7 @@ mod tests {
     #[test]
     fn the_shape_hangs_from_the_top_edge_with_round_flares() {
         let (w, h, ear) = (300.0, 60.0, 15.0);
-        let shape = Shape::new(w, h, 1.0, ear, 0.0, 0.0, 0.0, &Liquid::default());
+        let shape = Shape::new(w, h, 1.0, ear, 0.0, 0.0, 0.0);
         assert!(shape.sd(150.0, 30.0) < 0.0, "the middle is glass");
         assert!(shape.sd(150.0, 61.0) > 0.0, "below the bottom edge is not");
         assert!(shape.sd(5.0, 40.0) > 0.0, "beside the notch, lower down, is not");
@@ -1008,7 +949,7 @@ mod tests {
     #[test]
     fn the_direction_out_of_the_glass_matches_the_slope_of_the_distance() {
         for (gap, stretch) in [(0.0, 0.0), (0.0, 1.0), (7.5, 0.0)] {
-            let shape = Shape::new(300.0, 80.0, 1.25, 15.0, gap, stretch, 0.0, &Liquid::default());
+            let shape = Shape::new(300.0, 80.0, 1.25, 15.0, gap, stretch, 0.0);
             for (x, y) in [(20.0, 40.0), (16.0, 3.0), (150.0, 78.0), (30.0, 70.0), (280.0, 60.0), (13.0, 1.5), (150.0, 20.0), (150.0, 9.0)] {
                 let (d, n) = shape.sd_normal(x, y);
                 assert!((d - shape.sd(x, y)).abs() < 1e-3, "distance at {x},{y}");
@@ -1026,44 +967,13 @@ mod tests {
     #[test]
     fn a_drop_hangs_from_the_middle_of_the_bottom_and_flows_into_it() {
         let (w, h) = (240.0, 42.0);
-        let plain = Shape::new(w, h, 1.0, 15.0, 0.0, 0.0, 0.0, &Liquid::default());
-        let dropping = Shape::new(w, h, 1.0, 15.0, 0.0, 0.0, 9.0, &Liquid::default());
+        let plain = Shape::new(w, h, 1.0, 15.0, 0.0, 0.0, 0.0);
+        let dropping = Shape::new(w, h, 1.0, 15.0, 0.0, 0.0, 9.0);
         assert!(plain.sd(120.0, 46.0) > 0.0 && dropping.sd(120.0, 46.0) < 0.0, "below the middle is the drop");
         assert!(dropping.sd(60.0, 46.0) > 0.0, "beside it is not");
         assert!(dropping.sd(120.0, 41.5) < 0.0, "the neck joins it to the notch");
         let (d, n) = dropping.sd_normal(120.0, 52.0);
         assert!((d - dropping.sd(120.0, 52.0)).abs() < 1e-3 && n.1 > 0.9, "its bottom faces down");
-    }
-
-    #[test]
-    fn a_drip_runs_down_from_the_middle_and_the_body_ends_above_it() {
-        let liquid = Liquid { drip: 40.0, ..Liquid::default() };
-        let shape = Shape::new(300.0, 120.0, 1.0, 12.0, 0.0, 0.0, 0.0, &liquid);
-        assert!(shape.sd(150.0, 115.0) < 0.0, "the drop reaches the bottom in the middle");
-        assert!(shape.sd(40.0, 100.0) > 0.0, "beside it the body has not come down yet");
-        assert!(shape.sd(150.0, 82.0) < 0.0, "the neck joins it to the body");
-        assert!(shape.simple, "still the same on both sides");
-    }
-
-    #[test]
-    fn bubbles_sit_apart_from_the_body_and_a_bulge_swells_under_the_mouse() {
-        let liquid = Liquid { narrow: 80.0, bubbles: Some((100.0, 13.0)), ..Liquid::default() };
-        let shape = Shape::new(260.0, 28.0, 1.0, 12.0, 0.0, 0.0, 0.0, &liquid);
-        assert!(shape.sd(30.0, 14.0) < 0.0 && shape.sd(230.0, 14.0) < 0.0, "a bubble on each side");
-        assert!(shape.sd(130.0, 14.0) < 0.0, "the body in the middle");
-        assert!(shape.sd(46.5, 20.0) > 0.0, "a gap between them, low down");
-        assert!(!shape.simple);
-        let bulge = Liquid { bulge: Some((60.0, 5.0)), ..Liquid::default() };
-        let shape = Shape::new(260.0, 28.0, 1.0, 12.0, 0.0, 0.0, 0.0, &bulge);
-        assert!(shape.sd(60.0, 31.0) < 0.0 && shape.sd(200.0, 31.0) > 0.0, "it swells where the mouse is only");
-        for (x, y) in [(60.0, 30.0), (52.0, 29.0), (70.0, 27.5)] {
-            let (d, n) = shape.sd_normal(x, y);
-            assert!((d - shape.sd(x, y)).abs() < 1e-3, "distance at {x},{y}");
-            let e = 0.01;
-            let (gx, gy) = (shape.sd(x + e, y) - shape.sd(x - e, y), shape.sd(x, y + e) - shape.sd(x, y - e));
-            let l = (gx * gx + gy * gy).sqrt();
-            assert!((gx / l) * n.0 + (gy / l) * n.1 > 0.98, "direction at {x},{y}");
-        }
     }
 
     #[test]
@@ -1099,7 +1009,6 @@ mod tests {
                 wash: None,
                 room: 0.0,
                 drop: 0.0,
-                liquid: Liquid::default(),
                 clear: 50,
             };
             paint(&mut pm, &g);
@@ -1110,7 +1019,7 @@ mod tests {
 
     #[test]
     fn the_floating_pill_leaves_a_gap_above_it() {
-        let shape = Shape::new(300.0, 66.0, 1.0, 15.0, 6.0, 0.0, 0.0, &Liquid::default());
+        let shape = Shape::new(300.0, 66.0, 1.0, 15.0, 6.0, 0.0, 0.0);
         assert!(shape.sd(150.0, 2.0) > 0.0, "the gap");
         assert!(shape.sd(150.0, 30.0) < 0.0);
         assert!(shape.sd(16.0, 7.0) > 0.0, "its corners are round");
@@ -1197,7 +1106,6 @@ mod tests {
                     wash: None,
                     room: 0.0,
                     drop: 0.0,
-                    liquid: Liquid::default(),
                     clear: 50,
                 };
                 paint(&mut pm, &g);
@@ -1229,7 +1137,6 @@ mod tests {
                         wash: None,
                         room: 0.0,
                         drop: 0.0,
-                        liquid: Liquid::default(),
                         clear: 50,
                     };
                     paint_checked(&mut pm, &g);
@@ -1258,7 +1165,6 @@ mod tests {
                 wash: None,
                 room: 0.0,
                 drop: 0.0,
-                liquid: Liquid::default(),
                 clear: 50,
             };
             paint(&mut pm, &g);
@@ -1296,7 +1202,6 @@ mod bench {
                 wash: Some(([255, 90, 120], 0.6)),
                 room: 0.0,
                 drop: 0.0,
-                liquid: Liquid::default(),
                 clear: 50,
             };
             let t = Instant::now();

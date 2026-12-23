@@ -201,11 +201,11 @@ fn every_setting_is_on_exactly_one_page() {
             }
         }
     }
-    assert_eq!(toggles.len(), 40, "all forty switches: {toggles:?}");
+    assert_eq!(toggles.len(), 36, "all thirty-six switches: {toggles:?}");
     for (i, a) in toggles.iter().enumerate() {
         assert!(!toggles[i + 1..].contains(a), "{a:?} is on two pages");
     }
-    assert_eq!(segs.len(), 12);
+    assert_eq!(segs.len(), 11);
     assert_eq!(slides.len(), 11, "the master volume and one for each of the four parts");
     assert_eq!(picks, 4, "a sound file for each of the four parts");
 }

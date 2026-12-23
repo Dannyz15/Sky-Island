@@ -90,9 +90,9 @@ To update, run a newer setup, or use **Check for updates** in Settings > About. 
 
 Hover over the notch at the top edge of your screen to open it. Move away and it closes. It also pops up briefly when something changes on your PC, such as the volume or the battery.
 
-Choose its shape in Settings > Appearance > **Notch look**, joined to the top of the screen (Classic) or a pill floating just below it, and what it is made of in **Glass**: no glass, clear or smoky liquid glass that shows, blurred, what is behind it, or black glass. **Transparency** and **Frost** set how see-through the glass is and how blurred what shows through it is. Settings > **Liquid** adds liquid effects, each on its own: a drop running down as it opens, the music and notices in bubbles of their own, the edge swelling towards the mouse, and opening like jelly. They are all off at first.
+Choose its shape in Settings > Appearance > **Notch look**, joined to the top of the screen (Classic) or a pill floating just below it, and what it is made of in **Glass**: no glass, clear or smoky liquid glass that shows, blurred, what is behind it, or black glass. **Transparency** and **Frost** set how see-through the glass is and how blurred what shows through it is.
 
-Closed, the notch shows the clock, or a pair of blinking eyes in one of ten styles. While a song plays it also shows the album cover as a spinning record, with a ring that fills as the song goes on, and five bars that rise and fall with the real loudness of the music. Choose the look in Settings > Closed notch.
+Closed, the notch shows the clock, or a pair of blinking eyes in one of nineteen styles. While a song plays it also shows the album cover as a spinning record, with a ring that fills as the song goes on, and five bars that rise and fall with the real loudness of the music. Choose the look in Settings > Closed notch.
 
 ## Questions
 

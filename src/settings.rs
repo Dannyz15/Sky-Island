@@ -480,14 +480,6 @@ pub struct Settings {
     pub closed_edge: bool,
     /// The bars follow the real loudness of the sound the PC plays (`loopback.rs`), not a made-up beat.
     pub closed_sound: bool,
-    /// The liquid animation (all off at first), each part on its own: a drop running down as it opens, the music and notices in bubbles
-    /// of their own, the edge swelling towards the mouse, and opening like jelly. With `liquid_glass_only` only while
-    /// the notch is glass.
-    pub liquid_drip: bool,
-    pub liquid_bubbles: bool,
-    pub liquid_bulge: bool,
-    pub liquid_jelly: bool,
-    pub liquid_glass_only: bool,
     /// Look up the lyrics of what plays on LRCLIB (its title, artist and length are sent there). Off, only lyrics
     /// already saved on this PC show.
     pub lyrics_online: bool,
@@ -592,11 +584,6 @@ impl Default for Settings {
             closed_spin: true,
             closed_edge: true,
             closed_sound: true,
-            liquid_drip: false,
-            liquid_bubbles: false,
-            liquid_bulge: false,
-            liquid_jelly: false,
-            liquid_glass_only: false,
             lyrics_online: true,
             open_on_click: false,
             week_monday: true,
@@ -679,11 +666,6 @@ on_off_settings!(
     closed_spin,
     closed_edge,
     closed_sound,
-    liquid_drip,
-    liquid_bubbles,
-    liquid_bulge,
-    liquid_jelly,
-    liquid_glass_only,
     lyrics_online,
     open_on_click,
     week_monday,
@@ -1168,11 +1150,6 @@ mod tests {
             closed_spin: false,
             closed_edge: false,
             closed_sound: false,
-            liquid_drip: true,
-            liquid_bubbles: true,
-            liquid_bulge: true,
-            liquid_jelly: true,
-            liquid_glass_only: true,
             lyrics_online: false,
             open_on_click: true,
             week_monday: false,

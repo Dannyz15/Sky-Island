@@ -18,8 +18,6 @@ pub(super) const SIZE_NAMES: [&str; 5] = ["Auto", "100%", "115%", "130%", "150%"
 
 pub(super) const OPEN_NAMES: [&str; 2] = ["Hover", "Click"];
 
-pub(super) const LIQUID_ON_NAMES: [&str; 2] = ["All looks", "Glass only"];
-
 pub(super) const WEEK_NAMES: [&str; 2] = ["Sunday", "Monday"];
 
 pub(super) const VIEW_NAMES: [&str; 2] = ["Month", "Week"];
@@ -38,7 +36,7 @@ pub(super) fn seg_weights(seg: Seg) -> &'static [f32] {
         Seg::Glass => &[1.0; GLASS_NAMES.len()],
         Seg::Motion => &[1.0, 1.0, 1.0, 1.0],
         Seg::Size => &[1.0, 1.0, 1.0, 1.0, 1.0],
-        Seg::Open | Seg::WeekStart | Seg::CalView | Seg::Units | Seg::Asr | Seg::LiquidOn => &[1.0, 1.0],
+        Seg::Open | Seg::WeekStart | Seg::CalView | Seg::Units | Seg::Asr => &[1.0, 1.0],
         Seg::ClipKeep => &[1.0, 1.0, 1.0, 1.0],
     }
 }
@@ -51,7 +49,6 @@ pub(super) fn seg_width(seg: Seg) -> f32 {
         Seg::Motion => 240.0,
         Seg::Size => 300.0,
         Seg::Open | Seg::CalView => 170.0,
-        Seg::LiquidOn => 220.0,
         Seg::WeekStart => 190.0,
         Seg::ClipKeep => 270.0,
         Seg::Units => 130.0,
@@ -82,7 +79,6 @@ pub(super) fn seg_names(seg: Seg) -> &'static [&'static str] {
         Seg::Motion => &MOTION_NAMES,
         Seg::Size => &SIZE_NAMES,
         Seg::Open => &OPEN_NAMES,
-        Seg::LiquidOn => &LIQUID_ON_NAMES,
         Seg::WeekStart => &WEEK_NAMES,
         Seg::CalView => &VIEW_NAMES,
         Seg::ClipKeep => &KEEP_NAMES,
@@ -133,10 +129,6 @@ impl App {
             Toggle::ClosedMusic => self.settings.closed_music,
             Toggle::ClosedBars => self.settings.closed_bars,
             Toggle::ClosedSpin => self.settings.closed_spin,
-            Toggle::LiquidDrip => self.settings.liquid_drip,
-            Toggle::LiquidBubbles => self.settings.liquid_bubbles,
-            Toggle::LiquidBulge => self.settings.liquid_bulge,
-            Toggle::LiquidJelly => self.settings.liquid_jelly,
             Toggle::ClosedEdge => self.settings.closed_edge,
             Toggle::ClosedSound => self.settings.closed_sound,
             Toggle::LyricsOnline => self.settings.lyrics_online,
@@ -195,10 +187,6 @@ impl App {
             Toggle::ClosedMusic => self.settings.closed_music = !self.settings.closed_music,
             Toggle::ClosedBars => self.settings.closed_bars = !self.settings.closed_bars,
             Toggle::ClosedSpin => self.settings.closed_spin = !self.settings.closed_spin,
-            Toggle::LiquidDrip => self.settings.liquid_drip = !self.settings.liquid_drip,
-            Toggle::LiquidBubbles => self.settings.liquid_bubbles = !self.settings.liquid_bubbles,
-            Toggle::LiquidBulge => self.settings.liquid_bulge = !self.settings.liquid_bulge,
-            Toggle::LiquidJelly => self.settings.liquid_jelly = !self.settings.liquid_jelly,
             Toggle::ClosedEdge => self.settings.closed_edge = !self.settings.closed_edge,
             Toggle::ClosedSound => self.settings.closed_sound = !self.settings.closed_sound,
             Toggle::LyricsOnline => {
@@ -306,7 +294,6 @@ impl App {
             Seg::Motion => Motion::ALL.iter().position(|m| *m == self.settings.motion).unwrap_or(1),
             Seg::Size => NotchSize::ALL.iter().position(|z| *z == self.settings.size).unwrap_or(0),
             Seg::Open => usize::from(self.settings.open_on_click),
-            Seg::LiquidOn => usize::from(self.settings.liquid_glass_only),
             Seg::WeekStart => usize::from(self.settings.week_monday),
             Seg::CalView => usize::from(self.settings.calendar_week),
             Seg::ClipKeep => ClipKeep::ALL.iter().position(|k| *k == self.settings.clip_keep).unwrap_or(0),
@@ -329,7 +316,6 @@ impl App {
             Seg::Motion => self.settings.motion = Motion::ALL[i.min(3)],
             Seg::Size => self.settings.size = NotchSize::ALL[i.min(4)],
             Seg::Open => self.settings.open_on_click = i == 1,
-            Seg::LiquidOn => self.settings.liquid_glass_only = i == 1,
             Seg::WeekStart => self.settings.week_monday = i == 1,
             Seg::CalView => self.settings.calendar_week = i == 1,
             Seg::ClipKeep => self.settings.clip_keep = ClipKeep::ALL[i.min(3)],
