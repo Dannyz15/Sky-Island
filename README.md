@@ -125,7 +125,7 @@ Settings > Behaviour > **Show on**: it shows a small map of the screens that are
 <details>
 <summary>How do I change the eyes, or turn off the record and the bars?</summary>
 
-Settings > Closed notch. **Eye style** is a grid of ten styles; pick one to see it on the notch. **Show music** turns the record and the bars off, or you can keep it and switch off **Moving bars**, **Spinning record** or **Edge glow** one by one. **Bars follow the sound** makes the bars listen to the sound your PC plays; switched off, they move to a made-up beat.
+Settings > Closed notch. **Eye style** is a grid of nineteen styles; pick one to see it on the notch. **Show music** turns the record and the bars off, or you can keep it and switch off **Moving bars**, **Spinning record** or **Edge glow** one by one. **Bars follow the sound** makes the bars listen to the sound your PC plays; switched off, they move to a made-up beat.
 </details>
 
 <details>
