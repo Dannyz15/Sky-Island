@@ -43,14 +43,14 @@ pub(super) fn seg_weights(seg: Seg) -> &'static [f32] {
 
 pub(super) fn seg_width(seg: Seg) -> f32 {
     match seg {
-        Seg::Theme => 260.0,
+        Seg::Theme => 300.0,
         Seg::Look => 200.0,
-        Seg::Glass => 260.0,
-        Seg::Motion => 240.0,
+        Seg::Glass => 300.0,
+        Seg::Motion => 300.0,
         Seg::Size => 300.0,
         Seg::Open | Seg::CalView => 170.0,
         Seg::WeekStart => 190.0,
-        Seg::ClipKeep => 270.0,
+        Seg::ClipKeep => 300.0,
         Seg::Units => 130.0,
         Seg::Asr => 190.0,
     }

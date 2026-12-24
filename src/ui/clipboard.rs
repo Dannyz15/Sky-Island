@@ -5,9 +5,9 @@ use crate::*;
 // Clipboard view, in logical pixels.
 const CLIP_CLEAR: (f32, f32, f32, f32) = (324.0, 34.0, 72.0, 22.0);
 
-const CLIP_ROWS_Y: f32 = 64.0;
+pub(crate) const CLIP_ROWS_Y: f32 = 64.0;
 
-const CLIP_ROW_H: f32 = 32.0;
+pub(crate) const CLIP_ROW_H: f32 = 32.0;
 
 /// The pin on a row (text rows only) and the cross that removes it.
 const PIN_X: f32 = 354.0;
@@ -129,6 +129,8 @@ impl App {
         // Scroll indicator when there are more entries than rows.
         if count > clipboard::VISIBLE {
             let (top, height) = (CLIP_ROWS_Y, CLIP_ROW_H * clipboard::VISIBLE as f32);
+            let alpha = alpha * self.settled();
+            let light = constellation::tone(constellation::LIGHT, alpha);
             fill_rounded(pm, 410.0 * s, top * s, 3.0 * s, height * s, 1.5 * s, [255, 255, 255, (alpha * 22.0) as u8]);
             let thumb = height * clipboard::VISIBLE as f32 / count as f32;
             let at = top + (height - thumb) * self.clip.history.scroll as f32 / (count - clipboard::VISIBLE) as f32;

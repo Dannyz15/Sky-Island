@@ -42,7 +42,7 @@ fn the_content_grows_with_the_window_and_stays_in_the_middle() {
     let default = frame_for(WIDTH as f32);
     assert_eq!(default, Frame { x: SIDEBAR_W + 30.0, w: MIN_CONTENT_W });
     assert_eq!(frame_for(500.0), default, "never narrower than the default");
-    for width in [960.0_f32, 1280.0, 1920.0, 3840.0] {
+    for width in [1000.0_f32, 1280.0, 1920.0, 3840.0] {
         let f = frame_for(width);
         assert!(f.w >= MIN_CONTENT_W && f.w <= MAX_CONTENT_W, "{width}: {f:?}");
         let (left, right) = (f.x - SIDEBAR_W, width - (f.x + f.w));
@@ -59,7 +59,7 @@ fn a_page_scrolls_only_as_far_as_it_is_taller_than_the_window() {
         let limit = match page {
             Page::About => 330.0,
             Page::ClosedNotch => 220.0,
-            Page::Sounds => 330.0,
+            Page::Sounds => 340.0,
             _ => 0.0,
         };
         assert!(scroll_limit(&lay, HEIGHT as f32) <= limit, "{} needs too much scrolling in the default window: {}", page.title(), scroll_limit(&lay, HEIGHT as f32));

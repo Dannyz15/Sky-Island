@@ -233,7 +233,7 @@ impl App {
         let ring = constellation::Ring { cx: cx * s, cy: cy * s, r: r * s, width: 4.0 * s };
         let (hour, minute, _, _) = local_time();
         let gone = self.glows.follow(KEY_CAL_SELECTED + 2, day_gone(selected, today, hour * 60 + minute) as f64, 14.0, 1.0) as f32;
-        constellation::draw_ring(pm, ring, gone, if selected == today { 0.9 } else { 0.35 }, 0.0, alpha);
+        constellation::draw_ring(pm, ring, gone * self.lit(), if selected == today { 0.9 } else { 0.35 }, 0.0, alpha);
         let ids = self.todo.on_day(selected);
         for task in ids.iter().map(|&i| &self.todo.tasks[i]) {
             let Some(due) = task.due else { continue };
@@ -277,7 +277,7 @@ impl App {
                 if hot > 0.01 {
                     fill_rounded(pm, rect.0 * s, rect.1 * s, rect.2 * s, rect.3 * s, 8.0 * s, [234, 246, 255, (alpha * 26.0 * hot) as u8]);
                 }
-                draw_check(pm, CAL_PANEL_X * s, (y + 7.0) * s, 12.0 * s, task.done, a);
+                draw_check(pm, CAL_PANEL_X * s, (y + 7.0) * s, 12.0 * s, self.check_t(task), a);
                 let color = if task.done { [106, 114, 120, a] } else { white };
                 let time = task.due.map(|due| split_clock(due, now, localtime::Zone::System, self.settings.clock_24h, task.done));
                 // Without a time the text sits in the middle of the row; it makes room for the buttons under the mouse.

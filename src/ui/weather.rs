@@ -99,7 +99,7 @@ impl App {
         // The current weather: the sky inside a ring that shows where the temperature is between the day's low and high.
         let ring = constellation::Ring { cx: 64.0 * s, cy: 70.0 * s, r: 31.0 * s, width: 3.6 * s };
         let warm = report.days.first().map_or(0.0, |d| between(report.temp, d.low, d.high));
-        constellation::draw_ring(pm, ring, warm, 0.8, 3.6 * s, alpha);
+        constellation::draw_ring(pm, ring, warm * self.lit(), 0.8, 3.6 * s, alpha);
         draw_sky(pm, sky, report.daytime, ring.cx, ring.cy, 0.9 * s, a);
         let temp = format!("{}\u{00B0}", weather::degrees(report.temp, f));
         draw_text(pm, heading, &temp, 116.0 * s, 78.0 * s, 38.0 * s, white, 120.0 * s);

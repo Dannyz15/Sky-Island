@@ -50,6 +50,10 @@ pub(crate) struct ViewSwitch {
     pub(crate) dir: f32,
     /// The view the last switch was for: a change of `App::view` starts the next one from here.
     pub(crate) shown: View,
+    /// The view that is being drawn right now is the one on its way out.
+    pub(crate) leaving: std::cell::Cell<bool>,
+    /// The picture of that view.
+    pub(crate) kept: std::cell::RefCell<Option<Pixmap>>,
 }
 
 /// The highlight under the tabs.
@@ -68,7 +72,7 @@ impl Default for TabHighlight {
 
 impl Default for ViewSwitch {
     fn default() -> Self {
-        Self { t: 1.0, v: 0.0, prev: None, dir: 1.0, shown: View::Player }
+        Self { t: 1.0, v: 0.0, prev: None, dir: 1.0, shown: View::Player, leaving: std::cell::Cell::new(false), kept: std::cell::RefCell::new(None) }
     }
 }
 
@@ -198,6 +202,7 @@ impl App {
             } else {
                 // A patch of blue starlight.
                 gfx::glow(pm, cx * s, (by + bh / 2.0) * s, (bw / 2.0 + 6.0) * s, constellation::tone(constellation::EMBER, alpha), None);
+                self.draw_comet(pm, cx * s, (by + bh / 2.0) * s, s, alpha);
             }
         }
         for (i, (_, view)) in tabs.iter().enumerate() {
@@ -219,7 +224,7 @@ impl App {
             let hover = self.hot_t((rect.0, rect.1 + TAB_SHIFT, rect.2, rect.3), s);
             // Under the glass lens the open tab's icon is magnified more.
             let lens = if glass { 0.28 } else { 0.14 };
-            let grow = 1.0 + lens * near.clamp(0.0, 1.0) + 0.06 * hover;
+            let grow = (1.0 + lens * near.clamp(0.0, 1.0) + 0.06 * hover) * self.press_k((rect.0, rect.1 + TAB_SHIFT, rect.2, rect.3), s);
             draw_tab_icon(pm, *view, cx * s, (rect.1 + rect.3 / 2.0) * s, s * 0.92 * grow, color);
         }
     }

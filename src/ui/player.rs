@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// The level of the volume slider.
+const KEY_VOLUME: u64 = 0x4000_0000_0000_0056;
+
 /// Keys for the animated values that are not tied to a rectangle (see `motion::Glows`).
 const KEY_PLAYER_PLAY: u64 = 0x4000_0000_0000_0001;
 
@@ -405,8 +408,10 @@ impl App {
         if matches!(self.lyric.state, LyricsState::Found(_)) {
             for it in self.layout_lyrics() {
                 let (rgb, strength) = lyric_tone(it.near);
+                // While they glide, the lines further down follow a little later.
+                let lag = if it.top > LYRIC_AREA.0 + (LYRIC_AREA.1 - LYRIC_AREA.0) / 2.0 { (self.lyric.v as f32 * 1.1 * it.near.min(4.0)).clamp(-18.0, 18.0) } else { 0.0 };
                 for (i, row) in it.rows.iter().enumerate() {
-                    let top = it.top + i as f32 * it.lh;
+                    let top = it.top + lag + i as f32 * it.lh;
                     let bottom = top + it.lh;
                     // Fade rows out towards the edges of the lyrics area; skip anything outside it.
                     let edge = (top - LYRIC_AREA.0).min(LYRIC_AREA.1 - bottom);
@@ -505,9 +510,11 @@ impl App {
         let (lx, ly, lw, reach) = geo.line;
         let line = stars::StarLine { x: lx * s, y: ly * s, w: lw * s, reach: reach * s, stars: 10 };
         let done = if has_song { self.song_done() } else { 0.0 };
+        // The light runs along the stars when the view comes in, and again with a new song.
+        let done = done * self.lit() * self.art.track_t.clamp(0.0, 1.0) as f32;
         line.draw(pm, self.song_seed(), done, power, s, if has_song { (8.5 + 2.5 * grow) * s } else { 0.0 }, alpha);
         let (rx, ry, rr) = geo.cover;
-        self.fade_in_track(pm, s, |pm| {
+        self.grow_in_track(pm, (rx * s, ry * s), |pm| {
             self.draw_round_cover(pm, (rx * s, ry * s, rr * s), s, alpha);
         });
 
@@ -570,7 +577,8 @@ impl App {
         let speaker = if muted || self.volume.level.is_none() { grey } else { gfx::mix(grey, white, 0.5 + 0.5 * icon_hot) };
         draw_speaker(pm, vol.icon_x * s, py, s * 0.8, speaker, muted);
         if vol.track_w > 0.0 {
-            let shown = if muted { 0.0 } else { percent as f32 / 100.0 };
+            let level = if muted { 0.0 } else { percent as f32 / 100.0 };
+            let shown = self.glows.follow(KEY_VOLUME, level as f64, if self.volume.drag { 90.0 } else { 26.0 }, 1.0).clamp(0.0, 1.0) as f32;
             let over = self.hot_t((vol.track_x - 4.0, cy - 12.0, vol.track_w + 8.0, 24.0), s);
             draw_bar(pm, vol.track_x * s, py, vol.track_w * s, shown, constellation::tone(constellation::LIGHT, alpha), s * (0.8 + 0.2 * over), a);
             if over > 0.01 || self.volume.drag {
@@ -578,13 +586,15 @@ impl App {
             }
         }
 
-        draw_prev(pm, prev_x * s, py, s, white);
-        draw_next(pm, next_x * s, py, s, if self.media.next_enabled { white } else { dim });
+        let press = |x: f32, r: f32| self.press_k((x - r, cy - r, r * 2.0, r * 2.0), s);
+        draw_prev(pm, prev_x * s, py, s * press(prev_x, 16.0), white);
+        draw_next(pm, next_x * s, py, s * press(next_x, 16.0), if self.media.next_enabled { white } else { dim });
         let play = self.hot_t((play_x - 20.0, cy - 20.0, 40.0, 40.0), s);
-        let radius = 18.0 * s;
+        let held = press(play_x, 20.0);
+        let radius = 18.0 * s * held;
         draw_big_button(pm, play_x * s, py, radius, play, alpha);
         let pause = self.glows.follow(KEY_PLAYER_PLAY, if self.media.playing { 1.0 } else { 0.0 }, 30.0, 0.85) as f32;
-        draw_play_pause(pm, play_x * s, py, s * 0.78, white, pause);
+        draw_play_pause(pm, play_x * s, py, s * 0.78 * held, white, pause);
     }
 
     /// A click in the Music view, with or without the lyrics. (`cx`, `cy`) is the spot in the view's own coordinates.

@@ -244,11 +244,56 @@ pub fn blit_over(dst: &mut Pixmap, src: &Pixmap, dx: i32, dy: i32) {
     }
 }
 
+/// Lay `src` over `dst` at `opacity` (0 to 1), moved by `dx` pixels, which may be a part of a pixel, and `dy` whole ones.
+/// Only the rows `rows` of `dst` are touched, and `inset` gives how far from its left and right edge each of them starts
+/// and ends. Several times quicker than `draw_pixmap`, which rounds a pure move to whole pixels: the views of the
+/// notch slide past each other with this, and on a 144 Hz screen a whole frame has under 7 ms.
+pub fn slide_over(dst: &mut Pixmap, src: &Pixmap, (dx, dy): (f32, i32), opacity: f32, rows: std::ops::Range<i32>, inset: impl Fn(i32) -> i32) {
+    let (dw, dh, sw, sh) = (dst.width() as i32, dst.height() as i32, src.width() as i32, src.height() as i32);
+    let op = (opacity.clamp(0.0, 1.0) * 256.0).round() as u32;
+    if op == 0 {
+        return;
+    }
+    // Pixel x of `dst` is made of the pixels x - left - 1 and x - left of `src`, `part` (of 256) of it of the first.
+    let (left, part) = (dx.floor() as i32, ((dx - dx.floor()) * 256.0) as u32);
+    let (from, to) = (src.data(), dst.data_mut());
+    for y in rows.start.max(dy).max(0)..rows.end.min(dy + sh).min(dh) {
+        let edge = inset(y).max(0);
+        // The outermost column of `src` is left out, so that there is always a pixel on both sides.
+        let (x0, x1) = ((left + 1).max(edge), (left + sw).min(dw - edge));
+        if x0 >= x1 {
+            continue;
+        }
+        let n = (x1 - x0) as usize;
+        let row = &from[(((y - dy) * sw + (x0 - left - 1)) as usize) * 4..][..(n + 1) * 4];
+        let (row, _) = row.as_chunks::<4>();
+        let (out, _) = to[((y * dw + x0) as usize) * 4..][..n * 4].as_chunks_mut::<4>();
+        for (d, pair) in out.iter_mut().zip(row.windows(2)) {
+            let (a, b) = (pair[0], pair[1]);
+            if a[3] == 0 && b[3] == 0 {
+                continue;
+            }
+            let at = |c: usize| (u32::from(a[c]) * part + u32::from(b[c]) * (256 - part)) * op;
+            let keep = 256 - ((at(3) + (1 << 15)) >> 16) * 257 / 256;
+            for (c, d) in d.iter_mut().enumerate() {
+                *d = ((at(c) + ((u32::from(*d) * keep) << 8) + (1 << 15)) >> 16).min(255) as u8;
+            }
+        }
+    }
+}
+
 /// `layer` laid over `dst` (both the same size, premultiplied pixels) at `opacity`, 0 to 1, moved `dx` pixels to
 /// the right, and only from column `from_x` on. The same picture as `draw_pixmap` with a pure move, much faster,
 /// because clear pixels are skipped and nothing is sampled: the settings window fades a page in with this, one
 /// frame in 7 ms on a 144 Hz screen.
+#[cfg(test)]
 pub fn blend_layer(dst: &mut Pixmap, layer: &Pixmap, dx: i32, opacity: f32, from_x: usize) {
+    let rows = 0..dst.height() as usize;
+    blend_rows(dst, layer, dx, opacity, from_x, rows);
+}
+
+/// The same for some of the rows of pixels only, so the parts of a page can come in one after the other.
+pub fn blend_rows(dst: &mut Pixmap, layer: &Pixmap, dx: i32, opacity: f32, from_x: usize, rows: std::ops::Range<usize>) {
     let (w, h) = (dst.width() as usize, dst.height() as usize);
     if (layer.width() as usize, layer.height() as usize) != (w, h) {
         return;
@@ -261,7 +306,7 @@ pub fn blend_layer(dst: &mut Pixmap, layer: &Pixmap, dx: i32, opacity: f32, from
         return;
     }
     let (src_data, dst_data) = (layer.data(), dst.data_mut());
-    for y in 0..h {
+    for y in rows.start..rows.end.min(h) {
         let row = y * w * 4;
         let (from, to) = (row + start * 4, row + end * 4);
         let src_from = (row as i64 + (start as i64 - dx as i64) * 4) as usize;
@@ -474,6 +519,40 @@ mod tests {
         glow(&mut pm, 20.0, 20.0, 30.0, [255, 255, 255, 255], Some(&mask));
         assert!(pm.pixel(20, 20).unwrap().alpha() > 0);
         assert_eq!(pm.pixel(5, 5).unwrap().alpha(), 0);
+    }
+
+    #[test]
+    fn a_view_that_slides_by_hand_matches_the_library() {
+        let (w, h) = (90, 40);
+        let mut layer = Pixmap::new(w, h).unwrap();
+        gradient_rounded(&mut layer, 20.0, 5.0, 60.0, 30.0, 8.0, [255, 120, 40, 200], [40, 90, 255, 90], false);
+        fill_circle_for_test(&mut layer);
+        let mut back = Pixmap::new(w, h).unwrap();
+        gradient_rounded(&mut back, 0.0, 0.0, w as f32, h as f32, 0.0, [13, 13, 18, 255], [90, 90, 110, 255], false);
+        for (dx, dy, opacity) in [(0.0, 0, 1.0), (7.0, -3, 0.5), (-11.0, 0, 0.23), (3.0, 4, 0.97)] {
+            let (mut a, mut b) = (back.clone(), back.clone());
+            let paint = tiny_skia::PixmapPaint { opacity, ..Default::default() };
+            a.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::from_translate(dx, dy as f32), None);
+            slide_over(&mut b, &layer, (dx, dy), opacity, 0..h as i32, |_| 0);
+            let worst = a.data().iter().zip(b.data()).map(|(x, y)| (*x as i32 - *y as i32).abs()).max().unwrap();
+            assert!(worst <= 3, "dx {dx} opacity {opacity}: differs by {worst}");
+        }
+        // Part of a pixel between two whole ones is that part of the way between their pictures. (The library rounds a pure
+        // move to whole pixels, which shows as small steps when something slows down.)
+        let at = |dx: f32| {
+            let mut pm = Pixmap::new(w, h).unwrap();
+            slide_over(&mut pm, &layer, (dx, 0), 1.0, 0..h as i32, |_| 0);
+            pm
+        };
+        let (a, b, between) = (at(4.0), at(5.0), at(4.25));
+        for ((a, b), m) in a.data().iter().zip(b.data()).zip(between.data()) {
+            assert!((*a as f32 * 0.75 + *b as f32 * 0.25 - *m as f32).abs() <= 2.0);
+        }
+        // Rows and columns that are left out stay as they were.
+        let mut c = back.clone();
+        slide_over(&mut c, &layer, (0.0, 0), 1.0, 10..20, |_| 30);
+        assert_eq!(c.data()[..10 * w as usize * 4], back.data()[..10 * w as usize * 4]);
+        assert_eq!(c.data()[15 * w as usize * 4..][..30 * 4], back.data()[15 * w as usize * 4..][..30 * 4]);
     }
 
     #[test]

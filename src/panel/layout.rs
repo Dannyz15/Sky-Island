@@ -213,8 +213,8 @@ impl Page {
     /// The heading the sidebar shows above this page, where a new section of pages starts.
     pub(super) fn section(self) -> Option<&'static str> {
         match self {
-            Page::Notch => Some("NOTCH"),
-            Page::Tabs => Some("TABS"),
+            Page::Notch => Some("Notch"),
+            Page::Tabs => Some("Tabs"),
             _ => None,
         }
     }
@@ -240,7 +240,7 @@ const TAB_TILE_H: f32 = 96.0;
 const TAB_GAP: f32 = 10.0;
 pub(super) const TAB_GRID_H: f32 = 2.0 * TAB_TILE_H + TAB_GAP;
 /// How far below the top of its row the tab grid starts (under the row's label and its line).
-const TAB_GRID_TOP: f32 = 58.0;
+const TAB_GRID_TOP: f32 = 64.0;
 
 /// Tile `i` of the tab grid whose control is `ctrl`.
 pub(super) fn tab_tile(ctrl: Rect, i: usize) -> Rect {
@@ -520,12 +520,12 @@ fn ctrl_rect(kind: Kind, btn: &str, row: Rect) -> Rect {
     let right = row.0 + row.2 - 18.0;
     let mid = row.1 + row.3 / 2.0;
     match kind {
-        Kind::Toggle(_) => (right - 40.0, mid - 11.25, 40.0, 22.5),
+        Kind::Toggle(_) => (right - 46.0, mid - 12.5, 46.0, 25.0),
         Kind::Seg(seg) => (right - seg_width(seg), mid - 14.0, seg_width(seg), 28.0),
         Kind::Slider(_) => (right - SLIDER_TEXT_W - 12.0 - SLIDER_W, mid - 2.0, SLIDER_W, 4.0),
         Kind::Pick(_) => (right - 200.0, mid - 14.0, 200.0, 28.0),
         // The zone's name is longer than the others, so its control is wider.
-        Kind::Cycle(Stepper::Zone) => (right - 300.0, mid - 14.0, 300.0, 28.0),
+        Kind::Cycle(Stepper::Zone) => (right - 340.0, mid - 14.0, 340.0, 28.0),
         Kind::Text(_) | Kind::Cycle(_) => (right - 260.0, mid - 14.0, 260.0, 28.0),
         Kind::Button(_) => {
             let w = if btn.len() > 12 { 168.0 } else { 104.0 };

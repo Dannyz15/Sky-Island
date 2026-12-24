@@ -88,7 +88,7 @@ impl App {
         let (white, grey) = ([255, 255, 255, 255], NOTE);
         let big = self.display_font("Changelog").unwrap_or(heading);
         crate::draw_title(pm, big, "Changelog", (frame.x + 18.0) * s, 53.0 * s, 36.0 * s, white, 400.0 * s);
-        crate::draw_text(pm, font, "What changed in each version, from the project's releases on GitHub.", (frame.x + 18.0) * s, 75.0 * s, 13.0 * s, NOTE, frame.w * s);
+        crate::draw_text(pm, font, "What changed in each version, from the project's releases on GitHub.", (frame.x + 18.0) * s, 76.0 * s, 14.5 * s, NOTE, frame.w * s);
 
         // The Back button.
         let (cx, cy) = panel.cursor;
@@ -102,6 +102,7 @@ impl App {
 
         // The card with the releases.
         let card = (frame.x, CHANGELOG_TOP, frame.w, lh - CHANGELOG_TOP - 18.0);
+        super::paint::paint_card(pm, card, s);
         let (lines, _) = self.changelog_lines(font, heading, frame.w - 44.0);
         let (top, bottom) = (card.1 + 8.0, card.1 + card.3 - 8.0);
         let accent = [tint[0], tint[1], tint[2], 255];

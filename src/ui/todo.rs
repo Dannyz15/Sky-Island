@@ -5,9 +5,9 @@ use crate::*;
 // To-do view, in logical pixels.
 const TODO_FIELD: (f32, f32, f32, f32) = (24.0, 34.0, 372.0, 24.0);
 
-const TODO_ROWS_Y: f32 = 64.0;
+pub(crate) const TODO_ROWS_Y: f32 = 64.0;
 
-const TODO_ROW_H: f32 = 24.0;
+pub(crate) const TODO_ROW_H: f32 = 24.0;
 
 #[cfg(windows)]
 pub(crate) type ForegroundWindow = windows::Win32::Foundation::HWND;
@@ -148,6 +148,11 @@ impl App {
         draw_text_centered(pm, font, "Click the box above to add a task", width / 2.0, 146.0 * s, 11.0 * s, grey, width - 80.0 * s);
     }
 
+    /// How far the tick of a task has come, 0 to 1 and a little past it as it lands.
+    pub(crate) fn check_t(&self, task: &todo::Task) -> f32 {
+        self.toggle_t(stars::seed_of(&task.text) >> 1, task.done).max(0.0)
+    }
+
     /// The rows of tasks.
     fn todo_rows(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let Some(font) = &self.font else { return };
@@ -190,7 +195,8 @@ impl App {
                 }
 
                 // Checkbox.
-                draw_check(pm, 28.0 * s, (y + 5.0) * s, 14.0 * s, task.done, a);
+                let ticked = self.check_t(task);
+                draw_check(pm, 28.0 * s, (y + 5.0) * s, 14.0 * s, ticked, a);
 
                 // When it is due (or its day) as a small tag, so the text only gets the room that is left.
                 let when = task_when(task, today, now, zone, self.settings.clock_24h);
@@ -200,8 +206,8 @@ impl App {
                 // Text, struck through when done.
                 let color = if task.done { [120, 120, 130, a] } else { white };
                 draw_text(pm, font, &task.text, 52.0 * s, (y + 16.0) * s, 12.0 * s, color, text_w);
-                if task.done {
-                    let w = text_width(font, &task.text, 12.0 * s).min(text_w);
+                if ticked > 0.01 {
+                    let w = text_width(font, &task.text, 12.0 * s).min(text_w) * ticked.min(1.0);
                     fill_rect(pm, 52.0 * s, (y + 12.0) * s, w, 1.2 * s, color);
                 }
                 if let Some((label, overdue)) = &when {
@@ -238,6 +244,7 @@ impl App {
 
     /// The scroll indicator when there are more tasks than rows.
     fn todo_scroll_bar(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+        let alpha = alpha * self.settled();
         let a = (alpha * 255.0) as u8;
         let rgb = constellation::LIGHT;
         let amber = [rgb[0], rgb[1], rgb[2], a];

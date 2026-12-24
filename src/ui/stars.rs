@@ -116,19 +116,21 @@ impl StarLine {
     }
 }
 
-/// Tiny stars behind what is on the open notch: `w` by `h` pixels from (`x`, `y`). They stay where they are while the
-/// notch grows over them.
+/// Tiny stars behind what is on the open notch: `w` by `h` pixels from (`x`, `y`). `alpha` is how far
+/// the notch has opened.
 pub(crate) fn draw_dust(pm: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), s: f32, alpha: f32) {
     const FIELD: (f32, f32) = (760.0, 520.0);
     let edge = 10.0 * s;
+    // While the notch opens they spread from its middle and come on one after the other.
+    let spread = 0.62 + 0.38 * alpha;
     for i in 0..420 {
         let at = |k: u64| chance(0x5ca1_ab1e, i * 4 + k);
         // From the middle outwards, so that they do not move while the notch widens.
-        let (px, py) = (x + w / 2.0 + (at(0) - 0.5) * FIELD.0 * s, y + at(1) * FIELD.1 * s);
+        let (px, py) = (x + w / 2.0 + (at(0) - 0.5) * FIELD.0 * s * spread, y + at(1) * FIELD.1 * s * spread);
         if px < x + edge || px > x + w - edge || py > y + h - edge {
             continue;
         }
-        fill_circle(pm, px, py, (0.35 + 0.5 * at(2)) * s, constellation::tone([200, 215, 255], alpha * (0.08 + 0.2 * at(3))));
+        fill_circle(pm, px, py, (0.35 + 0.5 * at(2)) * s, constellation::tone([200, 215, 255], (alpha * 1.8 - 0.8 * at(3)).clamp(0.0, 1.0) * (0.08 + 0.2 * at(3))));
     }
 }
 

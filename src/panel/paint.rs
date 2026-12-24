@@ -10,7 +10,14 @@ pub(super) fn backdrop_is_for(cached: &Option<(u32, u32, bool, Pixmap)>, size: (
 }
 
 /// The thin line between two rows.
-const LINE: [u8; 4] = [234, 246, 255, 32];
+const LINE: [u8; 4] = [234, 246, 255, 30];
+
+/// A card behind a group of rows: a surface a step lighter than the window, with an edge that shows where it ends.
+pub(super) fn paint_card(pm: &mut Pixmap, r: Rect, s: f32) {
+    let (x, y, w, h) = (r.0 * s, r.1 * s, r.2 * s, r.3 * s);
+    crate::fill_rounded(pm, x, y, w, h, 14.0 * s, [214, 228, 255, 21]);
+    gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, 14.0 * s, s, [214, 228, 255, 52]);
+}
 
 /// Which part of a frame is drawn: all of it, only what stays the same while a page is still (the cards, the
 /// titles, the frame of the sidebar), or only what moves (hover, labels, controls, the highlight).
@@ -185,7 +192,7 @@ impl App {
             if opening {
                 self.paint_opening(&mut pm, panel, &sc, page_ease, open_ease);
             } else if page_ease < 1.0 {
-                self.paint_fading(&mut pm, panel, &sc, page_ease);
+                self.paint_fading(&mut pm, panel, &sc, page_x);
             } else {
                 self.paint_still(&mut pm, panel, &sc);
             }
@@ -212,21 +219,22 @@ impl App {
         panel.busy = panel.glows.busy() || panel.opened.elapsed().mul_f32(speed) < ENTER || panel.page_since.elapsed().mul_f32(speed) < PAGE_FADE;
     }
 
-    /// The window opening: the sidebar and the page on one layer that rises into place and fades in.
+    /// The window opening: the sidebar glides in from the left and the page rises into place.
     fn paint_opening(&self, pm: &mut Pixmap, panel: &mut Panel, sc: &Scene, page_ease: f32, open_ease: f32) {
         let Scene { font, heading, s, fh, lh, frame, tint, .. } = *sc;
         let blank = || sc.blank();
-        let (mut layer, mut content) = (blank(), blank());
-        self.paint_sidebar(&mut layer, panel, font, heading, s, fh, Part::All);
+        let (mut side, mut content) = (blank(), blank());
+        self.paint_sidebar(&mut side, panel, font, heading, s, fh, Part::All);
         self.paint_content(&mut content, panel, font, heading, tint, s, frame, lh, Part::All);
-        let paint = tiny_skia::PixmapPaint { opacity: page_ease, ..Default::default() };
-        layer.draw_pixmap(0, 0, content.as_ref(), &paint, Transform::from_translate((1.0 - page_ease) * 14.0 * s, 0.0), None);
+        let far = 1.0 - open_ease;
         let paint = tiny_skia::PixmapPaint { opacity: open_ease, ..Default::default() };
-        pm.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::from_translate(0.0, (1.0 - open_ease) * 16.0 * s), None);
+        pm.draw_pixmap(0, 0, side.as_ref(), &paint, Transform::from_translate(-far * 26.0 * s, 0.0), None);
+        let paint = tiny_skia::PixmapPaint { opacity: open_ease * page_ease, ..Default::default() };
+        pm.draw_pixmap(0, 0, content.as_ref(), &paint, Transform::from_translate(0.0, far * 30.0 * s), None);
     }
 
-    /// A page fading in: only the page is on a layer; the sidebar does not move.
-    fn paint_fading(&self, pm: &mut Pixmap, panel: &mut Panel, sc: &Scene, page_ease: f32) {
+    /// A page coming in (`page_x`, 0 to 1): only the page is on a layer; the sidebar does not move.
+    fn paint_fading(&self, pm: &mut Pixmap, panel: &mut Panel, sc: &Scene, page_x: f32) {
         let Scene { font, heading, w, h, s, fh, lh, frame, tint, light } = *sc;
         let blank = || sc.blank();
         self.paint_sidebar(pm, panel, font, heading, s, fh, Part::All);
@@ -259,8 +267,20 @@ impl App {
         };
         let part = if key.is_some() { Part::Moving } else { Part::All };
         self.paint_content(&mut content, panel, font, heading, tint, s, frame, lh, part);
-        // The page slides in 14 logical pixels (a whole number of pixels at a time, as the library's copy did too).
-        gfx::blend_layer(pm, &content, ((1.0 - page_ease) * 14.0 * s).round() as i32, page_ease, (SIDEBAR_W * s) as usize);
+        // The title and then each card glide in from the side, one a little after the other, a whole number of pixels at a
+        // time.
+        let mut tops = vec![0.0];
+        if !panel.show_changelog {
+            tops.extend(self.layout_of(panel, panel.page, frame).groups.iter().map(|g| ((g.rect.1 - GROUP_LABEL_H - panel.scroll_shown) * s).max(SCROLL_TOP * s)));
+        }
+        let bands = tops.len();
+        for (i, top) in tops.iter().enumerate() {
+            let late = 0.4 * i as f32 / bands as f32;
+            let ease = 1.0 - (1.0 - ((page_x - late) / 0.6).clamp(0.0, 1.0)).powi(3);
+            let bottom = tops.get(i + 1).copied().unwrap_or(fh);
+            let dx = ((1.0 - ease) * 30.0 * panel.page_dir * s).round() as i32;
+            gfx::blend_rows(pm, &content, dx, ease, (SIDEBAR_W * s) as usize, top.round() as usize..bottom.round() as usize);
+        }
         if key.is_some() {
             panel.layer = Some(content);
         }
@@ -320,7 +340,7 @@ impl App {
             let text_x = frame.x + 18.0;
             let big = self.display_font(page.title()).unwrap_or(heading);
             crate::draw_title(target, big, page.title(), text_x * s, 53.0 * s, 36.0 * s, [255, 255, 255, 255], (frame.w - 36.0) * s);
-            crate::draw_text(target, font, page.subtitle(), text_x * s, 75.0 * s, 13.0 * s, NOTE, (frame.w - 36.0) * s);
+            crate::draw_text(target, font, page.subtitle(), text_x * s, 76.0 * s, 14.5 * s, NOTE, (frame.w - 36.0) * s);
         }
         let lay = self.layout_of(panel, page, frame);
         if part == Part::Fixed {
@@ -358,43 +378,61 @@ impl App {
         let white = [255, 255, 255, 255];
         let (cx, cy) = panel.cursor;
         if part != Part::Moving {
+            // The sidebar is a surface of its own, a step lighter than the page.
+            crate::fill_rect(pm, 0.0, 0.0, SIDEBAR_W * s, fh, [214, 228, 255, 16]);
             // The name at the top, and the version at the bottom. (Quitting is in the tray menu.)
             let logo = appicon::cached(64);
             let scale = 26.0 * s / logo.width() as f32;
             let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
             pm.draw_pixmap(0, 0, logo.as_ref(), &paint, Transform::from_scale(scale, scale).post_translate(18.0 * s, 16.0 * s), None);
-            crate::draw_text(pm, heading, "Sky Island", 52.0 * s, 35.0 * s, 15.0 * s, white, 150.0 * s);
+            crate::draw_text(pm, heading, "Sky Island", 54.0 * s, 35.0 * s, 16.5 * s, white, 150.0 * s);
             let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
-            crate::draw_text_centered(pm, font, &version, SIDEBAR_W / 2.0 * s, fh - VERSION_FROM_BOTTOM * s, 12.0 * s, NOTE, (SIDEBAR_W - 24.0) * s);
+            crate::draw_text(pm, font, &version, 24.0 * s, fh - VERSION_FROM_BOTTOM * s, 13.0 * s, NOTE, (SIDEBAR_W - 24.0) * s);
+            // The line between the sidebar and the page.
+            crate::fill_rect(pm, SIDEBAR_W * s, 0.0, s, fh, LINE);
+            // A section of pages starts with its heading, with a line from it to the edge.
+            for page in Page::ALL {
+                let Some(title) = page.section() else { continue };
+                let r = side_rect(page);
+                crate::draw_text(pm, heading, title, 24.0 * s, (r.1 - 8.0) * s, 13.0 * s, constellation::ink(1.0), (r.2 - 20.0) * s);
+                let from = 24.0 * s + crate::text_width(heading, title, 13.0 * s) + 10.0 * s;
+                crate::fill_rect(pm, from, (r.1 - 12.5) * s, (r.0 + r.2) * s - from, s, LINE);
+            }
         }
         if part == Part::Fixed {
             return;
         }
 
-        // A bead of light glides to the chosen page.
+        // A bar of light glides to the chosen page.
         let pos = panel.glows.follow(KEY_SIDE, panel.page.index() as f64, 30.0, 0.8) as f32;
         // Between two pages the highlight is part way between their rows (which a heading can push apart).
         let (lo, hi) = (pos.floor().clamp(0.0, (Page::ALL.len() - 1) as f32), pos.ceil().clamp(0.0, (Page::ALL.len() - 1) as f32));
         let (a, b) = (side_rect(Page::ALL[lo as usize]), side_rect(Page::ALL[hi as usize]));
         let hy = a.1 + (b.1 - a.1) * (pos - lo);
-        let (bx, by) = (22.0 * s, (hy + SIDE_ITEM_H / 2.0 - 2.0) * s);
+        // The chosen page sits on a filled bar, with a stroke of light at its left end.
+        crate::fill_rounded(pm, a.0 * s, hy * s, a.2 * s, a.3 * s, 10.0 * s, constellation::tone(constellation::EMBER, 0.42));
+        let (bx, by) = (a.0 * s + 1.5 * s, (hy + a.3 / 2.0) * s);
         gfx::glow(pm, bx, by, 13.0 * s, constellation::tone(constellation::EMBER, 0.6), None);
-        crate::fill_circle(pm, bx, by, 3.2 * s, constellation::tone(constellation::LIGHT, 1.0));
+        // It leaves a tail while it moves.
+        let v = panel.glows.velocity(KEY_SIDE) as f32;
+        if v.abs() > 0.5 && self.lively() {
+            crate::streak(pm, (bx, by), (bx, by - (v * 5.0).clamp(-90.0, 90.0) * s), 3.6 * s, (v.abs() / 8.0).min(0.8));
+        }
+        crate::fill_rounded(pm, bx - 1.5 * s, by - 9.0 * s, 3.0 * s, 18.0 * s, 1.5 * s, constellation::tone(constellation::LIGHT, 1.0));
 
         for (i, page) in Page::ALL.into_iter().enumerate() {
             let r = side_rect(page);
             let hot = panel.glows.fade(KEY_SIDE + 1 + i as u64, inside(r, cx, cy));
             if hot > 0.01 && page != panel.page {
-                crate::fill_rounded(pm, r.0 * s, r.1 * s, r.2 * s, r.3 * s, 10.0 * s, [255, 255, 255, (12.0 * hot) as u8]);
+                crate::fill_rounded(pm, r.0 * s, r.1 * s, r.2 * s, r.3 * s, 10.0 * s, [255, 255, 255, (24.0 * hot) as u8]);
             }
             let near = 1.0 - (pos - i as f32).abs().min(1.0);
-            // A section of pages starts with its heading.
-            if let Some(heading) = page.section() {
-                crate::draw_text(pm, font, heading, (r.0 + 24.0) * s, (r.1 - 9.0) * s, 11.0 * s, [162, 170, 176, 255], (r.2 - 20.0) * s);
-            }
-            let ink = crate::pick(constellation::ink(1.0), crate::pick([255, 255, 255, 255], [194, 202, 208, 255], hot * 0.8), near);
+            let ink = crate::pick([255, 255, 255, 255], crate::pick([255, 255, 255, 255], [214, 221, 228, 255], hot * 0.8), near);
             let face = if near > 0.5 { heading } else { font };
-            crate::draw_text(pm, face, page.title(), (r.0 + 24.0) * s, (r.1 + r.3 / 2.0 + 5.0) * s, 15.0 * s, ink, (r.2 - 32.0) * s);
+            let icon = crate::pick(constellation::ink(1.0), crate::pick([255, 255, 255, 255], [176, 190, 212, 255], hot * 0.8), near);
+            let draw = if near < 0.004 && hot < 0.004 { draw_resting_icon } else { draw_page_icon };
+            draw(pm, page, (r.0 + 22.0) * s, (r.1 + r.3 / 2.0) * s, s * 1.1, icon);
+            crate::draw_text(pm, face, page.title(), (r.0 + 42.0) * s, (r.1 + r.3 / 2.0 + 5.5) * s, 15.5 * s, ink, (r.2 - 48.0) * s);
             // A dot on About while a new version is waiting.
             if page == Page::About
                 && matches!(self.updates.status, crate::update::Status::Available { .. } | crate::update::Status::Downloading { .. } | crate::update::Status::Ready { .. })
@@ -407,19 +445,21 @@ impl App {
     /// The groups of a page as cards with their rows.
     pub(super) fn paint_page(&self, pm: &mut Pixmap, panel: &Panel, font: &fontdue::Font, heading: &fontdue::Font, lay: &Layout, tint: [u8; 3], s: f32, part: Part) {
         let white = [255, 255, 255, 255];
-        let grey = NOTE;
 
         if let Some(hero) = lay.hero {
             if panel.page == Page::Calendar {
-                crate::draw_text(pm, font, "Preview", (hero.0 + 18.0) * s, (hero.1 - 8.0) * s, 13.0 * s, grey, 300.0 * s);
+                if part != Part::Moving {
+                    crate::draw_text(pm, heading, "Preview", (hero.0 + 18.0) * s, (hero.1 - 9.0) * s, 15.0 * s, constellation::ink(1.0), 300.0 * s);
+                    paint_card(pm, hero, s);
+                }
                 self.paint_calendar_preview(pm, font, heading, hero, tint, s);
             } else {
                 self.paint_hero(pm, font, heading, hero, s);
             }
         }
         for g in lay.groups.iter().filter(|_| part != Part::Moving) {
-            crate::draw_text(pm, heading, g.title, (g.rect.0 + 18.0) * s, (g.rect.1 - 8.0) * s, 13.5 * s, grey, 300.0 * s);
-            crate::fill_rect(pm, (g.rect.0 + 18.0) * s, g.rect.1 * s, (g.rect.2 - 36.0) * s, s, LINE);
+            crate::draw_text(pm, heading, g.title, (g.rect.0 + 18.0) * s, (g.rect.1 - 9.0) * s, 15.0 * s, constellation::ink(1.0), 300.0 * s);
+            paint_card(pm, g.rect, s);
         }
         for (idx, item) in lay.items.iter().enumerate() {
             let key = 0x2000_0000 + idx as u64 * 16;
@@ -441,7 +481,7 @@ impl App {
                     (item.row.2 - 8.0) * s,
                     (item.row.3 - 6.0) * s,
                     10.0 * s,
-                    [255, 255, 255, (11.0 * hot) as u8],
+                    [255, 255, 255, (18.0 * hot) as u8],
                 );
             }
             if item.after_row && part == Part::All {
@@ -451,8 +491,8 @@ impl App {
             let (desc, desc_ink) = self.row_text(panel, item.kind, item.desc);
             let text_w = if under_label(item.kind) { item.row.2 - 36.0 } else { item.ctrl.0 - item.row.0 - 36.0 };
             // A row with no line under its label has the label in the middle.
-            let label_y = if desc.is_empty() { item.row.3 / 2.0 + 5.5 } else { 27.0 };
-            crate::draw_text(pm, heading, item.label, (item.row.0 + 18.0) * s, (item.row.1 + label_y) * s, 15.0 * s, white, text_w * s);
+            let label_y = if desc.is_empty() { item.row.3 / 2.0 + 5.5 } else { 26.5 };
+            crate::draw_text(pm, heading, item.label, (item.row.0 + 18.0) * s, (item.row.1 + label_y) * s, 16.0 * s, white, text_w * s);
             // A long line goes on under itself instead of being cut off.
             if !desc.is_empty() {
                 for (n, line) in crate::wrap(font, &desc, DESC_PX, text_w).iter().enumerate() {

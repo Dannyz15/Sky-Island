@@ -47,7 +47,7 @@ impl App {
         let ring = constellation::Ring { cx: rx * s, cy: ry * s, r: rr * s, width: RING_W * s };
         // The level springs to its new height, so it swings a little when a glass is added.
         let level = (self.glows.follow(KEY_WATER, self.water.progress() as f64, 16.0, 0.55) as f32).clamp(0.0, 1.0);
-        constellation::draw_ring(pm, ring, level, 0.85, RING_BEAD * s, alpha);
+        constellation::draw_ring(pm, ring, level * self.lit(), 0.85, RING_BEAD * s, alpha);
         let dots = constellation::Ring { r: (rr - 10.0) * s, ..ring };
         for i in 1..=self.water.goal {
             let (x, y) = constellation::on_ring(dots, i as f32 / self.water.goal as f32);

@@ -162,7 +162,7 @@ impl App {
         if let Some(n) = next {
             let until = prayer::secs_until(&n, today, secs);
             let ring = constellation::Ring { cx: 62.0 * s, cy: 68.0 * s, r: 29.0 * s, width: 3.6 * s };
-            constellation::draw_ring(pm, ring, prayer::waited(day, secs, until), 0.85, 3.6 * s, alpha);
+            constellation::draw_ring(pm, ring, prayer::waited(day, secs, until) * self.lit(), 0.85, 3.6 * s, alpha);
             draw_moon(pm, ring.cx, ring.cy, 12.0 * s, [255, 214, 150, a]);
             let when = if n.date > today { format!("tomorrow at {}", time(n.minute)) } else { format!("at {}", time(n.minute)) };
             draw_text(pm, font, &format!("Next: {}", prayer::NAMES[n.index]), 108.0 * s, 54.0 * s, 12.0 * s, constellation::ink(alpha), 110.0 * s);

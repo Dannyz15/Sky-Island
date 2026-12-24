@@ -43,13 +43,13 @@ impl App {
         let grey = NOTE;
         // The value on the right, and an arrow when the line opens something.
         let right = (item.row.0 + item.row.2 - 18.0) * s;
-        let (tw, y) = (crate::text_width(font, item.btn, 13.0 * s), (item.row.1 + item.row.3 / 2.0 + 4.5) * s);
+        let (tw, y) = (crate::text_width(font, item.btn, 14.0 * s), (item.row.1 + item.row.3 / 2.0 + 4.5) * s);
         if url.is_empty() {
-            crate::draw_text(pm, font, item.btn, right - tw, y, 13.0 * s, grey, 240.0 * s);
+            crate::draw_text(pm, font, item.btn, right - tw, y, 14.0 * s, grey, 240.0 * s);
         } else {
             let tip = [(right - 5.0 * s, y - 9.0 * s), (right, y - 5.0 * s), (right - 5.0 * s, y - 1.0 * s)];
             stroke_points(pm, &tip, false, 1.5 * s, NOTE);
-            crate::draw_text(pm, font, item.btn, right - 16.0 * s - tw, y, 13.0 * s, [212, 220, 225, 255], 240.0 * s);
+            crate::draw_text(pm, font, item.btn, right - 16.0 * s - tw, y, 14.0 * s, [212, 220, 225, 255], 240.0 * s);
         }
     }
 
@@ -57,8 +57,19 @@ impl App {
     fn paint_toggle(&self, pm: &mut Pixmap, c: &Ctl, t: Toggle) {
         let Ctl { panel, item, key, s, .. } = *c;
         let on = panel.glows.follow(key + 1, if self.toggle_value(t) { 1.0 } else { 0.0 }, 34.0, 0.62) as f32;
-        // The shared switch is 32 x 18; it is drawn 1.25 times as big here.
-        crate::draw_switch(pm, item.ctrl.0 * s, item.ctrl.1 * s, s * 1.25, on, 255);
+        let t = on.clamp(0.0, 1.0);
+        let (x, y, w, h) = (item.ctrl.0 * s, item.ctrl.1 * s, item.ctrl.2 * s, item.ctrl.3 * s);
+        // A pill that is an empty outline when off and full of light when on, with the star as its knob, so
+        // that the two states are told apart at a glance.
+        let edge = 1.4 * s;
+        constellation::fill_pill(pm, (x, y, w, h), h / 2.0, [234, 246, 255, (26.0 * (1.0 - t)) as u8]);
+        gfx::stroke_rounded(pm, x + edge / 2.0, y + edge / 2.0, w - edge, h - edge, (h - edge) / 2.0, edge, [170, 182, 204, (210.0 * (1.0 - t)) as u8]);
+        if t > 0.01 {
+            gfx::glow(pm, x + w / 2.0, y + h / 2.0, w * 0.72, constellation::tone(constellation::EMBER, 0.2 * t), None);
+            constellation::fill_pill(pm, (x, y, w, h), h / 2.0, constellation::tone(constellation::LIGHT, t));
+        }
+        let knob = x + h / 2.0 + (w - h) * on;
+        crate::ui::stars::draw_star(pm, knob, y + h / 2.0, 9.0 * s, crate::pick(constellation::on_light(1.0), [214, 222, 236, 255], t), 0.0);
     }
 
     /// A row of options with a highlight that slides to the chosen one.
@@ -69,7 +80,7 @@ impl App {
         let names = seg_names(seg);
         let cells = seg_cells(seg, item.ctrl);
         let (x, y, w, h) = (item.ctrl.0 * s, item.ctrl.1 * s, item.ctrl.2 * s, item.ctrl.3 * s);
-        constellation::fill_pill(pm, (x, y, w, h), h / 2.0, [234, 246, 255, 20]);
+        constellation::fill_pill(pm, (x, y, w, h), h / 2.0, [234, 246, 255, 30]);
         // The highlight slides (and changes width) to the chosen option, the way the tab bar's circle
         // does: it stretches in the direction it is moving, squashes a little, and has a soft halo.
         let pos = panel.glows.follow(key + 2, self.seg_value(seg) as f64, 28.0, 0.7) as f32;
@@ -86,8 +97,8 @@ impl App {
             let cell = cells[i];
             let near = 1.0 - (pos - i as f32).abs().min(1.0);
             let over = panel.glows.fade(key + 3 + i as u64, inside(cell, cx, cy));
-            let ink = crate::pick(constellation::on_light(1.0), crate::pick(white, [186, 194, 200, 255], over * 0.7), near);
-            crate::draw_text_centered(pm, font, name, (cell.0 + cell.2 / 2.0) * s, (cell.1 + 19.0) * s, 13.0 * s, ink, (cell.2 - 6.0) * s);
+            let ink = crate::pick(constellation::on_light(1.0), crate::pick(white, [212, 220, 228, 255], over * 0.7), near);
+            crate::draw_text_centered(pm, font, name, (cell.0 + cell.2 / 2.0) * s, (cell.1 + 19.0) * s, 14.0 * s, ink, (cell.2 - 6.0) * s);
         }
     }
 
@@ -143,9 +154,9 @@ impl App {
             crate::draw_tab_icon(pm, *view, bx, by, s * 1.05, ink);
             let name_ink = crate::pick(white, [170, 170, 182, 255], on.max(over * 0.5));
             crate::draw_text_centered(pm, heading, name, bx, y + 69.0 * s, 14.0 * s, name_ink, w - 10.0 * s);
-            crate::draw_text_centered(pm, font, words, bx, y + 85.5 * s, 11.5 * s, NOTE, w - 10.0 * s);
+            crate::draw_text_centered(pm, font, words, bx, y + 85.5 * s, 12.5 * s, NOTE, w - 10.0 * s);
             let light = gfx::mix([61, 66, 70, 255], [r, g, b, 255], on);
-            crate::fill_circle(pm, x + w - 13.0 * s, y + 13.0 * s, 3.5 * s, light);
+            crate::fill_circle(pm, x + w - 14.0 * s, y + 14.0 * s, 3.5 * s, light);
         }
     }
 
@@ -190,7 +201,7 @@ impl App {
                 crate::draw_text_centered(pm, font, &d.order.to_string(), mid.0, mid.1 + if sub { 0.0 } else { 5.0 * s }, 15.0 * s, ink, w - 4.0 * s);
                 if sub {
                     let text = if d.primary { "Main".to_string() } else { format!("{}\u{00D7}{}", d.w, d.h) };
-                    crate::draw_text_centered(pm, font, &text, mid.0, mid.1 + 13.0 * s, 10.5 * s, ink, w - 4.0 * s);
+                    crate::draw_text_centered(pm, font, &text, mid.0, mid.1 + 14.0 * s, 10.5 * s, ink, w - 4.0 * s);
                 }
             } else {
                 crate::draw_text_centered(pm, font, &d.order.to_string(), mid.0, mid.1 + 4.0 * s, 10.0 * s, ink, w);
@@ -247,8 +258,8 @@ impl App {
         gfx::glow(pm, kx, y + h / 2.0, (12.0 + 4.0 * grab) * s, constellation::tone(constellation::LIGHT, 0.24 + 0.24 * grab), None);
         crate::fill_circle(pm, kx, y + h / 2.0, (6.5 + 1.5 * grab) * s, white);
         let text = slider_text(slide, v);
-        let tw = crate::text_width(font, &text, 13.0 * s);
-        crate::draw_text(pm, font, &text, (item.row.0 + item.row.2 - 18.0) * s - tw, (item.row.1 + item.row.3 / 2.0 + 4.5) * s, 13.0 * s, grey, SLIDER_TEXT_W * s);
+        let tw = crate::text_width(font, &text, 14.0 * s);
+        crate::draw_text(pm, font, &text, (item.row.0 + item.row.2 - 18.0) * s - tw, (item.row.1 + item.row.3 / 2.0 + 4.5) * s, 14.0 * s, grey, SLIDER_TEXT_W * s);
     }
 
     /// The button that shows the sound file chosen for one part of the app.
@@ -263,7 +274,7 @@ impl App {
         let custom = self.settings.file(slot);
         let name = custom.and_then(|p| p.file_name()).map_or_else(|| "Built-in chime".to_string(), |n| n.to_string_lossy().into_owned());
         let text_w = if custom.is_some() { item.ctrl.2 - 44.0 } else { item.ctrl.2 - 20.0 };
-        crate::draw_text_centered(pm, heading, &name, (item.ctrl.0 + 10.0 + text_w / 2.0) * s, (item.ctrl.1 + 19.0) * s, 13.0 * s, white, text_w * s);
+        crate::draw_text_centered(pm, heading, &name, (item.ctrl.0 + 10.0 + text_w / 2.0) * s, (item.ctrl.1 + 19.2) * s, 14.0 * s, white, text_w * s);
         if custom.is_some() {
             let (bx, by) = ((item.ctrl.0 + item.ctrl.2 - 16.0) * s, (item.ctrl.1 + item.ctrl.3 / 2.0) * s);
             let hot_x = panel.glows.fade(key + 10, cx >= item.ctrl.0 + item.ctrl.2 - 30.0 && inside(item.ctrl, cx, cy));
@@ -293,7 +304,7 @@ impl App {
             heading,
             &name,
             (item.ctrl.0 + item.ctrl.2 / 2.0) * s,
-            (item.ctrl.1 + 19.0) * s,
+            (item.ctrl.1 + 19.2) * s,
             13.0 * s,
             if live { white } else { grey },
             (item.ctrl.2 - 56.0) * s,
@@ -302,7 +313,7 @@ impl App {
         let hot_left = over > 0.01 && cx < item.ctrl.0 + item.ctrl.2 / 3.0;
         for (bx, glyph) in [(item.ctrl.0 + 16.0, "\u{2039}"), (item.ctrl.0 + item.ctrl.2 - 16.0, "\u{203A}")] {
             let ink = if hot_left == (glyph == "\u{2039}") && over > 0.01 { white } else { grey };
-            crate::draw_text_centered(pm, heading, glyph, bx * s, (item.ctrl.1 + 19.0) * s, 17.0 * s, ink, 16.0 * s);
+            crate::draw_text_centered(pm, heading, glyph, bx * s, (item.ctrl.1 + 19.2) * s, 17.0 * s, ink, 16.0 * s);
         }
     }
 
@@ -318,12 +329,12 @@ impl App {
         if panel.capture {
             crate::fill_rounded(pm, x, y, w, h, h / 2.0, [0, 0, 0, 90]);
             constellation::lit_outline(pm, (x, y, w, h), h / 2.0, s, 1.0);
-            crate::draw_text_centered(pm, font, "Press the keys...", centre, (item.ctrl.1 + 19.0) * s, 13.0 * s, grey, item.ctrl.2 * s);
+            crate::draw_text_centered(pm, font, "Press the keys...", centre, (item.ctrl.1 + 19.2) * s, 14.0 * s, grey, item.ctrl.2 * s);
         } else {
             let strength = if self.settings.hotkey { 1.0 } else { 0.45 };
             crate::draw_pill(pm, (x, y, w, h), h / 2.0, s, over, strength);
             let name = crate::hotkey::name(self.settings.hotkey_mods, self.settings.hotkey_vk);
-            crate::draw_text_centered(pm, heading, &name, centre, (item.ctrl.1 + 19.0) * s, 13.0 * s, if self.settings.hotkey { white } else { grey }, (item.ctrl.2 - 20.0) * s);
+            crate::draw_text_centered(pm, heading, &name, centre, (item.ctrl.1 + 19.2) * s, 14.0 * s, if self.settings.hotkey { white } else { grey }, (item.ctrl.2 - 20.0) * s);
         }
     }
 
@@ -344,7 +355,7 @@ impl App {
             while crate::text_width(font, shown, 13.5 * s) > inner - 4.0 * s && !shown.is_empty() {
                 shown = &shown[shown.chars().next().map_or(1, char::len_utf8)..];
             }
-            crate::draw_text(pm, font, shown, x + 12.0 * s, (item.ctrl.1 + 19.0) * s, 13.5 * s, white, inner);
+            crate::draw_text(pm, font, shown, x + 12.0 * s, (item.ctrl.1 + 19.2) * s, 13.5 * s, white, inner);
             let caret_x = x + 12.0 * s + crate::text_width(font, shown, 13.5 * s) + 1.5 * s;
             crate::fill_rect(pm, caret_x, y + 7.0 * s, 1.4 * s, h - 14.0 * s, white);
         } else {
@@ -353,7 +364,7 @@ impl App {
                 Some(p) => (p.name.as_str(), white),
                 None => ("Not set", grey),
             };
-            crate::draw_text_centered(pm, heading, name, (item.ctrl.0 + item.ctrl.2 / 2.0) * s, (item.ctrl.1 + 19.0) * s, 13.0 * s, ink, inner);
+            crate::draw_text_centered(pm, heading, name, (item.ctrl.0 + item.ctrl.2 / 2.0) * s, (item.ctrl.1 + 19.2) * s, 14.0 * s, ink, inner);
         }
     }
 
@@ -374,6 +385,6 @@ impl App {
             _ => None,
         };
         let label = if armed { "Click again" } else { download.as_deref().unwrap_or(item.btn) };
-        crate::draw_text_centered(pm, heading, label, (item.ctrl.0 + item.ctrl.2 / 2.0) * s, (item.ctrl.1 + 19.0) * s, 13.0 * s, ink, (item.ctrl.2 - 14.0) * s);
+        crate::draw_text_centered(pm, heading, label, (item.ctrl.0 + item.ctrl.2 / 2.0) * s, (item.ctrl.1 + 19.2) * s, 14.0 * s, ink, (item.ctrl.2 - 14.0) * s);
     }
 }

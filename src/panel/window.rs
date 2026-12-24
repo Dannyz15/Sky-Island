@@ -108,6 +108,7 @@ impl App {
             spot: None,
             page: Page::General,
             page_since: Instant::now().checked_sub(PAGE_FADE).unwrap_or_else(Instant::now),
+            page_dir: 1.0,
             last_switch: Instant::now().checked_sub(PAGE_FADE).unwrap_or_else(Instant::now),
             reset_armed: None,
             cleared: None,

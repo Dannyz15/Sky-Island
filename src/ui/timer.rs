@@ -124,7 +124,7 @@ impl App {
         let (rx, ry, rr) = RING;
         let ring = constellation::Ring { cx: rx * s, cy: ry * s, r: rr * s, width: RING_W * s };
         let power = if self.timer.running() { 1.0 } else { 0.55 };
-        constellation::draw_ring(pm, ring, self.timer.fraction_left(now), power, RING_BEAD * s, alpha);
+        constellation::draw_ring(pm, ring, self.timer.fraction_left(now) * self.lit(), power, RING_BEAD * s, alpha);
         let time = fmt_remaining(self.timer.remaining(now));
         let size = if time.len() > 5 { 22.0 } else { 30.0 };
         draw_text_centered(pm, heading, &time, rx * s, (ry + size / 3.0) * s, size * s, white, (rr * 2.0 - 8.0) * s);
@@ -242,9 +242,10 @@ impl App {
         }
         draw_text_centered(pm, font, "Reset", TIMER_RESET_X * s, (TIMER_CTRL_Y + 4.0) * s, 12.0 * s, pick(white, grey, reset_hot), 60.0 * s);
         let big = self.hot_t((TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0), s);
-        draw_big_button(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, 18.0 * s, big, alpha);
+        let held = self.press_k((TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0), s);
+        draw_big_button(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, 18.0 * s * held, big, alpha);
         let pause = self.glows.follow(KEY_TIMER_PLAY, if self.timer.running() { 1.0 } else { 0.0 }, 30.0, 0.85) as f32;
-        draw_play_pause(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, s * 0.8, [255, 255, 255, a], pause);
+        draw_play_pause(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, s * 0.8 * held, [255, 255, 255, a], pause);
     }
 
     /// Start typing one of the timer's numbers: take the keyboard, remembering where it came from.

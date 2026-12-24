@@ -140,6 +140,8 @@ impl App {
                 };
                 self.switch.t = 0.0;
                 self.switch.v = 0.0;
+                self.switch.kept.replace(None);
+                self.light_up();
             }
             self.switch.shown = self.view;
             self.last_tick = now;

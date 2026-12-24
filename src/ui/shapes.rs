@@ -52,15 +52,26 @@ pub(crate) fn draw_big_button(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, hot: f3
     stroke_arc(pm, cx, cy, r - 0.8 * k, 1.7 * k, 1.0, constellation::tone([255, 255, 255], alpha));
 }
 
-/// A round checkbox of `size` pixels: a dim ring, and a disc of light with a tick when the task is done.
-pub(crate) fn draw_check(pm: &mut Pixmap, x: f32, y: f32, size: f32, done: bool, a: u8) {
+/// A round checkbox of `size` pixels: a dim ring, and a disc of light with a tick when the task is done
+/// (`done`, from 0 to 1 and a little past it).
+pub(crate) fn draw_check(pm: &mut Pixmap, x: f32, y: f32, size: f32, done: f32, a: u8) {
     let k = size / 14.0;
-    if done {
-        constellation::fill_oval(pm, x, y, size, size, constellation::tone(constellation::LIGHT, a as f32 / 255.0));
-        stroke_line(pm, x + 4.0 * k, y + 7.3 * k, x + 6.2 * k, y + 9.5 * k, 1.6 * k, constellation::on_light(a as f32 / 255.0));
-        stroke_line(pm, x + 6.2 * k, y + 9.5 * k, x + 10.0 * k, y + 4.9 * k, 1.6 * k, constellation::on_light(a as f32 / 255.0));
-    } else {
-        stroke_arc(pm, x + size / 2.0, y + size / 2.0, size / 2.0 - 0.8 * k, 1.5 * k, 1.0, [110, 120, 128, a]);
+    let t = done.clamp(0.0, 1.0);
+    if t < 1.0 {
+        stroke_arc(pm, x + size / 2.0, y + size / 2.0, size / 2.0 - 0.8 * k, 1.5 * k, 1.0, [110, 120, 128, (a as f32 * (1.0 - t)) as u8]);
+    }
+    if t > 0.01 {
+        // The disc grows out of the middle, and the tick is drawn from its short end to its long one.
+        let (d, tick) = (size * done, |from: f32, to: f32| ((t - from) / (to - from)).clamp(0.0, 1.0));
+        let (short, long) = (tick(0.3, 0.55), tick(0.55, 1.0));
+        constellation::fill_oval(pm, x + (size - d) / 2.0, y + (size - d) / 2.0, d, d, constellation::tone(constellation::LIGHT, a as f32 / 255.0));
+        let ink = constellation::on_light(a as f32 / 255.0);
+        if short > 0.0 {
+            stroke_line(pm, x + 4.0 * k, y + 7.3 * k, x + (4.0 + 2.2 * short) * k, y + (7.3 + 2.2 * short) * k, 1.6 * k, ink);
+        }
+        if long > 0.0 {
+            stroke_line(pm, x + 6.2 * k, y + 9.5 * k, x + (6.2 + 3.8 * long) * k, y + (9.5 - 4.6 * long) * k, 1.6 * k, ink);
+        }
     }
 }
 

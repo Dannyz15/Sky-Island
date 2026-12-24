@@ -63,6 +63,14 @@ pub(crate) fn pulse(t: f32, delay: f32) -> f32 {
     if phase < ATTACK { phase / ATTACK } else { (-(phase - ATTACK) * 4.6).exp() }
 }
 
+/// Where the content of a closed notch `closed` wide sits in a notch that is `fw` wide now (it grows under the mouse and as it
+/// opens): its left end and its width. It keeps its size in the middle, so nothing in it moves on the screen while the notch
+/// grows, and it is never wider than the notch.
+fn resting_span(fw: f32, closed: f32) -> (f32, f32) {
+    let width = closed.min(fw);
+    ((fw - width) / 2.0, width)
+}
+
 fn seconds() -> f32 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f32()
@@ -93,11 +101,17 @@ impl App {
         }
     }
 
+    /// The part of a notch `fw` pixels wide where what the closed notch shows is laid out: its left end and its width.
+    fn closed_span(&self, s: f32, fw: f32) -> (f32, f32) {
+        resting_span(fw, self.closed_size().0 as f32 * s)
+    }
+
     /// Where the middle of the clock, the eyes or the timer is on the closed notch, in pixels: in the middle, and at the
-    /// right end while a song shows.
+    /// right end while a song shows. It stays there while the notch grows round it.
     pub(crate) fn centre_x(&self, s: f32, fw: f32) -> f32 {
         let k = self.music.k.clamp(0.0, 1.0) as f32;
-        let right = fw - (EDGE + self.centre_width() / 2.0) * s;
+        let (left, width) = self.closed_span(s, fw);
+        let right = left + width - (EDGE + self.centre_width() / 2.0) * s;
         fw / 2.0 + (right - fw / 2.0) * k
     }
 
@@ -152,17 +166,29 @@ impl App {
 
         // The constellation. With its movement switched off its light keeps still.
         let power = if self.settings.closed_spin { 0.6 + 0.4 * beat } else { 0.8 };
-        let line = stars::StarLine { x: EDGE * s, y: height / 2.0 * s, w: SLOT * s, reach: REACH * s, stars: 5 };
-        line.draw(pm, self.song_seed(), self.song_done(), power, s, STAR * s, a);
+        let (left, width) = self.closed_span(s, fw);
+        let line = stars::StarLine { x: left + EDGE * s, y: height / 2.0 * s, w: SLOT * s, reach: REACH * s, stars: 5 };
+        // The light runs along it when it comes, and again with a new song.
+        let run = k * k * self.art.track_t.clamp(0.0, 1.0) as f32;
+        line.draw(pm, self.song_seed(), self.song_done() * run, power, s, STAR * s, a);
 
         // The name of the song, in the room that is left; it fades in with a new song.
         let Some(font) = &self.font else { return };
         let x = EDGE + SLOT + GAP;
-        let room = fw / s - x - TITLE_GAP - self.centre_width() - EDGE;
+        let room = width / s - x - TITLE_GAP - self.centre_width() - EDGE;
         if room > 12.0 {
             // A little to spare, so that a name that just fits is not cut because of rounding.
             let shown = a * a * self.art.track_t.clamp(0.0, 1.0) as f32;
-            draw_text(pm, font, &self.media.title, x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, [255, 255, 255, (shown * 255.0) as u8], (room + 1.5) * s);
+            draw_text(pm, font, &self.media.title, left + x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, [255, 255, 255, (shown * 255.0) as u8], (room + 1.5) * s);
+        }
+    }
+
+    /// A line of light along the edge of the closed notch while the mouse rests on it, before it opens.
+    pub(crate) fn draw_horizon(&self, pm: &mut Pixmap, s: f32, fw: f32, alpha: f32) {
+        let lit = self.spring.peek_t.clamp(0.0, 1.0) as f32 * alpha;
+        if lit > 0.01 {
+            let bottom = pm.height() as f32;
+            self.draw_music_edge(pm, s, fw, bottom, constellation::tone(constellation::LIGHT, 0.7 * lit));
         }
     }
 
@@ -191,6 +217,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_closed_notch_shows_stays_in_place_while_the_notch_grows() {
+        // The notch grows evenly to both sides of its middle, so a place on the screen is measured from there.
+        let on_screen = |fw: f32| (resting_span(fw, 300.0).0 - fw / 2.0, resting_span(fw, 300.0).1);
+        let closed = on_screen(300.0);
+        for fw in [314.0, 420.0, 630.0] {
+            assert_eq!(on_screen(fw), closed, "{fw}");
+        }
+        assert_eq!(resting_span(200.0, 300.0), (0.0, 200.0), "never wider than the notch");
+    }
 
     #[test]
     fn the_beat_rises_fast_and_falls_slowly_and_comes_round_again() {

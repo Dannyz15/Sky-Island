@@ -321,7 +321,7 @@ impl App {
             gfx::glow(picture, rx, ry, (ring + 18.0) * s, [still[0], still[1], still[2], (16.0 + 40.0 * bucket as f32 / 20.0) as u8], None);
         });
         let gauge = constellation::Ring { cx, cy, r: ring * s, width: 3.4 * s };
-        constellation::draw_ring_in(pm, gauge, if frac.is_some() { shown } else { 0.0 }, 0.7, 2.8 * s, alpha, [col[0], col[1], col[2]]);
+        constellation::draw_ring_in(pm, gauge, if frac.is_some() { shown * self.lit() } else { 0.0 }, 0.7, 2.8 * s, alpha, [col[0], col[1], col[2]]);
         draw_text_centered(pm, heading, figure, cx, cy + 6.5 * s, (if ring >= 30.0 { 19.0 } else { 17.0 }) * s, white, (ring * 2.0 - 8.0) * s);
         let (mid, w) = (cx, (card.2 - 10.0) * s);
         draw_text_centered(pm, heading, label, mid, (card.1 + 12.0 + ring * 2.0 + 20.0) * s, 11.0 * s, white, w);
