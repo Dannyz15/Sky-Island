@@ -4,6 +4,7 @@
 # Needs the Windows SDK (makeappx.exe), which Visual Studio installs.
 #
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File scripts\package-store.ps1
+# GitHub runs it too: see .github\workflows\windows-packages.yml.
 #   -AllowDirty   build even with other changes in the working tree (a test build: do not upload it)
 param(
     [switch]$AllowDirty

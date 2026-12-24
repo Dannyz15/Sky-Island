@@ -208,9 +208,9 @@ cargo run --release
 | Check the code the way the project's CI does | `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` |
 | Format the code (one style for everything, set in `rustfmt.toml`) | `cargo fmt` |
 | Check the crates for known problems, licences and sources | `cargo install cargo-deny --locked`, then `cargo deny check` (settings in `deny.toml`) |
-| Make the Windows setup and Windows Installer package, `dist\Sky-Island-Setup-<version>.exe` and `dist\Sky-Island-<version>.msi` | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` |
+| Make the Windows setup and Windows Installer package, `dist\Sky-Island-Setup-<version>.exe` and `dist\Sky-Island-<version>.msi` | `powershell -ExecutionPolicy Bypass -File scripts\package.ps1` (the CI job "Windows packages" does the same and adds the SHA-256 files) |
 | Make the Linux packages (AppImage, .deb, Pacman), on Linux | `bash scripts/package-linux.sh` (the CI job "Linux packages" does the same and adds the SHA-256 files) |
-| Make the Microsoft Store package, `dist\Sky-Island-<version>.0.msix` (unsigned; the Store signs it) | `powershell -ExecutionPolicy Bypass -File scripts\package-store.ps1` |
+| Make the Microsoft Store package, `dist\Sky-Island-<version>.0.msix` (unsigned; the Store signs it) | `powershell -ExecutionPolicy Bypass -File scripts\package-store.ps1` (the CI job "Windows packages" makes it too) |
 
 To try a build without touching your own settings, shelf and to-do list, start it with another data folder: in a terminal run `set APPDATA=C:\temp\sky-test` and then the program. Its data goes in `C:\temp\sky-test\Sky-Island`, and it can run next to the copy you normally use.
 
