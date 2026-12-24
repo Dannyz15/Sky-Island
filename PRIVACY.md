@@ -1,6 +1,6 @@
 # Sky Island privacy policy
 
-Last updated: 2026-11-15
+Last updated: 2026-12-24
 
 Sky Island is a free, open-source notch for the top of a Windows screen, made by Dannyz15
 ([github.com/Dannyz15/Sky-Island](https://github.com/Dannyz15/Sky-Island)). This page says what the app stores and what it sends.
@@ -30,7 +30,7 @@ These services have their own privacy policies. A request also shows them your I
 
 ## What the app reads on your PC, and does not keep
 
-- **Sound:** to make the bars follow the music, the app measures how loud each pitch is in the sound your PC plays (loopback), about 45 times a second. Nothing is recorded, saved or sent, and the microphone is not used. Switch it off with **Bars follow the sound**.
+- **Sound:** to make the light on the closed notch follow the music, the app measures how loud each pitch is in the sound your PC plays (loopback), about 45 times a second. Nothing is recorded, saved or sent, and the microphone is not used. Switch it off with **Light follows the sound** (called **Bars follow the sound** in version 1.6.1 and earlier).
 - **Media:** it reads the title, artist and cover of what is playing from Windows so it can show it.
 - **Screen around the notch:** with Clear or Smoky glass the app copies the part of the screen right around the notch to show it blurred. The copy stays in memory and is never saved or sent.
 - **Keyboard:** to show Caps Lock and Num Lock notices, a keyboard hook checks only whether one of those two keys was pressed. It never records or sends what you type.
