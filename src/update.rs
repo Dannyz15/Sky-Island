@@ -22,6 +22,66 @@ const REPO: &str = "https://github.com/Dannyz15/Sky-Island/";
 const LATEST: &str = "https://api.github.com/repos/Dannyz15/Sky-Island/releases/latest";
 const RELEASES: &str = "https://api.github.com/repos/Dannyz15/Sky-Island/releases?per_page=8";
 
+/// What installed this copy, and so what updates it. The setup and the Windows Installer package put the app in different
+/// places, so one cannot replace the other: with the wrong one there would be two copies.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    /// `Sky-Island-Setup-<version>.exe`, for the current user. Also what a copy that was never installed is offered.
+    Setup,
+    /// `Sky-Island-<version>.msi`, for all users.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    Msi,
+}
+
+impl Kind {
+    /// The name of the file for `version`, on the release and in the temporary folder.
+    fn file_name(self, version: &str) -> String {
+        match self {
+            Kind::Setup => format!("Sky-Island-Setup-{version}.exe"),
+            Kind::Msi => format!("Sky-Island-{version}.msi"),
+        }
+    }
+
+    /// How this copy was installed. It is the .msi's when Windows Installer lists Sky Island in the very folder this
+    /// program runs from; a copy of each can be on the PC, and each then updates itself.
+    #[cfg(windows)]
+    fn of_this_copy() -> Kind {
+        static KIND: std::sync::OnceLock<Kind> = std::sync::OnceLock::new();
+        *KIND.get_or_init(|| {
+            let exe = std::env::current_exe().ok();
+            let folder = exe.as_deref().and_then(std::path::Path::parent);
+            if folder.is_some_and(|folder| msi_folders().iter().any(|f| same_folder(f, folder))) { Kind::Msi } else { Kind::Setup }
+        })
+    }
+
+    #[cfg(not(windows))]
+    fn of_this_copy() -> Kind {
+        Kind::Setup
+    }
+}
+
+/// The folders Windows Installer has put Sky Island in, from the list of installed programs.
+#[cfg(windows)]
+fn msi_folders() -> Vec<String> {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    let Ok(list) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall") else { return Vec::new() };
+    let folder = |key: String| {
+        let entry = list.open_subkey(key).ok()?;
+        let text = |name: &str| entry.get_value::<String, _>(name).ok();
+        let ours = entry.get_value::<u32, _>("WindowsInstaller").ok()? == 1 && text("DisplayName")? == "Sky Island" && text("Publisher")? == "Dannyz15";
+        text("InstallLocation").filter(|f| ours && !f.is_empty())
+    };
+    list.enum_keys().flatten().filter_map(folder).collect()
+}
+
+/// Whether two paths are the same folder, however they are written (capitals, a slash at the end).
+#[cfg(any(windows, test))]
+fn same_folder(a: &str, b: &std::path::Path) -> bool {
+    let plain = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    plain(a) == plain(&b.to_string_lossy())
+}
+
 /// The installer attached to a release.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Asset {
@@ -259,21 +319,27 @@ fn check() -> Status {
 /// taken as an update if it is named exactly right: a tag that is not `v` and three numbers, or a setup whose
 /// name and address do not say the same version as the tag, is not offered (see `release_version`, `installer`).
 fn judge(release: &Value, current: &str) -> Option<Status> {
+    judge_for(release, current, Kind::of_this_copy())
+}
+
+/// `judge` for a copy that was installed as `kind`.
+fn judge_for(release: &Value, current: &str, kind: Kind) -> Option<Status> {
     let tag = release.get("tag_name")?.as_str()?;
     let Some(version) = release_version(tag) else { return Some(Status::BadName) };
     if newer(version, current) {
         let page = release.get("html_url").and_then(Value::as_str).filter(|u| u.starts_with(REPO)).unwrap_or("https://github.com/Dannyz15/Sky-Island/releases/latest");
-        Some(Status::Available { version: version.to_string(), page: page.to_string(), asset: installer(release, version) })
+        Some(Status::Available { version: version.to_string(), page: page.to_string(), asset: installer(release, version, kind) })
     } else {
         Some(Status::Latest)
     }
 }
 
-/// The setup program of the release for `version`. It has to be named `Sky-Island-Setup-<version>.exe` and sit at
-/// exactly `<this project>/releases/download/v<version>/Sky-Island-Setup-<version>.exe`, with a size and a SHA-256
-/// to check it by, so a setup of another version attached by mistake is never offered.
-fn installer(release: &Value, version: &str) -> Option<Asset> {
-    let name = format!("Sky-Island-Setup-{version}.exe");
+/// The setup or the .msi of the release for `version`, whichever `kind` asks for. It has to be named exactly as
+/// `Kind::file_name` says and sit at `<this project>/releases/download/v<version>/<name>`, with a size and a SHA-256
+/// to check it by, so a file of another version attached by mistake is never offered. The other kind is never taken
+/// instead: without a file of its own a copy only gets the link to the release page.
+fn installer(release: &Value, version: &str, kind: Kind) -> Option<Asset> {
+    let name = kind.file_name(version);
     let expected = format!("{REPO}releases/download/v{version}/{name}");
     release.get("assets")?.as_array()?.iter().find_map(|a| {
         if a.get("name")?.as_str()? != name {
@@ -329,8 +395,8 @@ fn download(version: &str, asset: &Asset, mut progress: impl FnMut(u32)) -> Opti
     // The version only becomes part of a file name, so keep it to digits and dots.
     let clean: String = version.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
     let dir = std::env::temp_dir();
-    let part = dir.join(format!("Sky-Island-Setup-{clean}.part"));
-    let done = dir.join(format!("Sky-Island-Setup-{clean}.exe"));
+    let done = dir.join(Kind::of_this_copy().file_name(&clean));
+    let part = done.with_extension("part");
 
     // A setup that an earlier run downloaded and left (it is only cleaned up once this version or a newer one is
     // installed): if it is exactly what the release describes, use it and do not fetch it again.
@@ -414,6 +480,9 @@ pub fn launch(path: &std::path::Path, asset: &Asset) -> bool {
             let _ = fs::remove_file(path);
             return false;
         }
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi")) {
+            return std::env::current_exe().is_ok_and(|exe| launch_msi("msiexec", path, file, &exe));
+        }
         // `/P` runs the setup without its pages (only a progress window), over the copy that is installed, and `/R`
         // starts the app again when it is done (see packaging/windows/installer.nsi).
         let started = std::process::Command::new(path).args(["/P", "/R"]).spawn().is_ok();
@@ -425,6 +494,27 @@ pub fn launch(path: &std::path::Path, asset: &Asset) -> bool {
         let _ = (path, asset);
         false
     }
+}
+
+/// Run the .msi with Windows Installer (`msiexec`; the tests put something else in its place), which shows only a
+/// progress window and asks for an administrator, and open `app` again when it is done. A hidden `cmd` does the waiting,
+/// because this program has to close for its file to be replaced. The app is opened again also when the user says no to
+/// the administrator question, so it never just disappears. `file` is the checked .msi, still held open: `cmd` gets
+/// it as its input, which keeps others from writing to it until the installation is over.
+#[cfg(windows)]
+fn launch_msi(msiexec: &str, msi: &std::path::Path, file: fs::File, app: &std::path::Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // The paths travel as variables, so the command itself is always the same text.
+    std::process::Command::new("cmd.exe")
+        .raw_arg(r#"/d /s /c "start "" /b /wait "%SKY_MSIEXEC%" /i "%SKY_MSI%" /passive /norestart & start "" /b "%SKY_APP%"""#)
+        .env("SKY_MSIEXEC", msiexec)
+        .env("SKY_MSI", msi)
+        .env("SKY_APP", app)
+        .stdin(file)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .is_ok()
 }
 
 /// Delete setup files that "Check for updates" left in the temporary folder once they are no longer
@@ -454,11 +544,15 @@ pub fn clean_up_downloads() {
 /// Whether a file name in the temporary folder is a download of ours that is no longer needed.
 #[cfg(any(windows, test))]
 fn stale(name: &str, current: &str) -> bool {
-    let Some(rest) = name.strip_prefix("Sky-Island-Setup-") else { return false };
-    if rest.ends_with(".part") {
-        return true;
+    let Some(rest) = name.strip_prefix("Sky-Island-") else { return false };
+    let (rest, end) = match rest.strip_prefix("Setup-") {
+        Some(rest) => (rest, ".exe"),
+        None => (rest, ".msi"),
+    };
+    if let Some(version) = rest.strip_suffix(".part") {
+        return parse(version).is_some();
     }
-    rest.strip_suffix(".exe").is_some_and(|version| parse(version).is_some() && !newer(version, current))
+    rest.strip_suffix(end).is_some_and(|version| parse(version).is_some() && !newer(version, current))
 }
 
 /// A checksum as the lower-case hex text GitHub gives it in.
@@ -591,6 +685,78 @@ mod tests {
     }
 
     #[test]
+    fn each_copy_is_offered_the_file_it_was_installed_with() {
+        let base = "https://github.com/Dannyz15/Sky-Island/releases/download/v1.2.0";
+        let file = |name: &str| json!({ "name": name, "browser_download_url": format!("{base}/{name}"), "size": 1234, "digest": DIGEST });
+        let release = |files: Vec<Value>| json!({ "tag_name": "v1.2.0", "assets": files });
+        let offered = |r: &Value, kind| match judge_for(r, "1.1.0", kind) {
+            Some(Status::Available { asset, .. }) => asset.map(|a| a.url.rsplit('/').next().unwrap().to_string()),
+            other => panic!("{other:?}"),
+        };
+        let (setup, msi) = ("Sky-Island-Setup-1.2.0.exe", "Sky-Island-1.2.0.msi");
+        for files in [vec![file(setup), file(msi)], vec![file(msi), file(setup)]] {
+            let both = release(files);
+            assert_eq!(offered(&both, Kind::Setup).as_deref(), Some(setup));
+            assert_eq!(offered(&both, Kind::Msi).as_deref(), Some(msi));
+        }
+        assert_eq!(offered(&release(vec![file(setup)]), Kind::Msi), None, "the setup is never given to an .msi copy");
+        assert_eq!(offered(&release(vec![file(msi)]), Kind::Setup), None, "nor the other way round");
+    }
+
+    #[test]
+    fn a_folder_is_the_same_however_it_is_written() {
+        let here = std::path::Path::new(r"C:\Program Files\Sky Island");
+        assert!(same_folder(r"C:\Program Files\Sky Island\", here));
+        assert!(same_folder(r"c:\program files\sky island", here));
+        assert!(!same_folder(r"C:\Program Files\Sky Island 2\", here));
+        assert!(!same_folder("", here));
+    }
+
+    /// With a small program in the place of Windows Installer and of the app (compiled here, because `cmd` treats the
+    /// quotes of a script differently): it is given the .msi, nobody can change the file while it runs, and the app is
+    /// opened after it, also when it fails.
+    #[cfg(windows)]
+    #[test]
+    fn the_msi_is_installed_and_then_the_app_opens_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const STAND_IN: &str = r#"
+            fn main() {
+                let args: Vec<String> = std::env::args().skip(1).collect();
+                let log = std::env::current_exe().unwrap().with_file_name("log.txt");
+                let mut line = "app".to_string();
+                if let Some(msi) = args.get(1) {
+                    let changed = std::fs::write(msi, "changed").is_ok();
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    line = format!("{} changed={changed}", args.join("|"));
+                }
+                let mut text = std::fs::read_to_string(&log).unwrap_or_default();
+                text.push_str(&(line + "\n"));
+                std::fs::write(&log, text).unwrap();
+                std::process::exit(5);
+            }"#;
+        let dir = std::env::temp_dir().join(format!("sky island msi & test {}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (source, tool, app, msi, log) = (dir.join("tool.rs"), dir.join("tool.exe"), dir.join("app.exe"), dir.join("Sky-Island-9.9.9.msi"), dir.join("log.txt"));
+        fs::write(&source, STAND_IN).unwrap();
+        assert!(std::process::Command::new("rustc").arg(&source).arg("-o").arg(&tool).status().unwrap().success());
+        fs::copy(&tool, &app).unwrap();
+        fs::write(&msi, "package").unwrap();
+        let file = fs::OpenOptions::new().read(true).share_mode(1).open(&msi).unwrap();
+        assert!(launch_msi(&tool.to_string_lossy(), &msi, file, &app));
+        let mut text = String::new();
+        for _ in 0..200 {
+            text = fs::read_to_string(&log).unwrap_or_default();
+            if text.contains("app") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(text, format!("/i|{}|/passive|/norestart changed=false\napp\n", msi.display()));
+        thread::sleep(Duration::from_millis(300));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_checksum_of_a_known_text_comes_out_as_expected() {
         let mut hash = Sha256::new();
         hash.update(b"ab");
@@ -646,6 +812,8 @@ mod tests {
         assert!(stale("Sky-Island-Setup-1.0.0.exe", "1.1.0"));
         assert!(stale("Sky-Island-Setup-1.2.0.part", "1.1.0"), "an unfinished download");
         assert!(!stale("Sky-Island-Setup-1.2.0.exe", "1.1.0"), "downloaded but not installed yet");
+        assert!(stale("Sky-Island-1.1.0.msi", "1.1.0") && stale("Sky-Island-1.2.0.part", "1.1.0"), "the same for the .msi");
+        assert!(!stale("Sky-Island-1.2.0.msi", "1.1.0") && !stale("Sky-Island-notes.part", "1.1.0"));
         assert!(!stale("Sky-Island-Setup-latest.exe", "1.1.0"), "not one of ours");
         assert!(!stale("Other-Setup-1.0.0.exe", "1.1.0"));
     }
@@ -699,12 +867,15 @@ mod tests {
             }
             json!({ "tag_name": "v1.2.0", "html_url": "https://github.com/Dannyz15/Sky-Island/releases/tag/v1.2.0", "assets": [asset] })
         };
-        assert!(installer(&with(SETUP_URL, Some(DIGEST), 1234), "1.2.0").is_some());
-        assert!(installer(&with(SETUP_URL, None, 1234), "1.2.0").is_none(), "no hash: not offered");
-        assert!(installer(&with(SETUP_URL, Some("sha256:abc"), 1234), "1.2.0").is_none(), "not a SHA-256");
-        assert!(installer(&with(SETUP_URL, Some(DIGEST), 0), "1.2.0").is_none(), "no size");
-        assert!(installer(&with("https://example.com/Sky-Island-Setup-1.2.0.exe", Some(DIGEST), 1234), "1.2.0").is_none(), "another site");
-        assert!(installer(&with("https://github.com/Other/Repo/releases/download/v1/Sky-Island-Setup-1.2.0.exe", Some(DIGEST), 1234), "1.2.0").is_none(), "another project");
+        assert!(installer(&with(SETUP_URL, Some(DIGEST), 1234), "1.2.0", Kind::Setup).is_some());
+        assert!(installer(&with(SETUP_URL, None, 1234), "1.2.0", Kind::Setup).is_none(), "no hash: not offered");
+        assert!(installer(&with(SETUP_URL, Some("sha256:abc"), 1234), "1.2.0", Kind::Setup).is_none(), "not a SHA-256");
+        assert!(installer(&with(SETUP_URL, Some(DIGEST), 0), "1.2.0", Kind::Setup).is_none(), "no size");
+        assert!(installer(&with("https://example.com/Sky-Island-Setup-1.2.0.exe", Some(DIGEST), 1234), "1.2.0", Kind::Setup).is_none(), "another site");
+        assert!(
+            installer(&with("https://github.com/Other/Repo/releases/download/v1/Sky-Island-Setup-1.2.0.exe", Some(DIGEST), 1234), "1.2.0", Kind::Setup).is_none(),
+            "another project"
+        );
     }
 
     fn available(version: &str) -> Status {
