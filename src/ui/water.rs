@@ -27,8 +27,8 @@ impl App {
         let heading = self.heading_font().unwrap_or(font);
         let a = (alpha * 255.0) as u8;
         let (white, grey) = ([255, 255, 255, a], [165, 165, 175, a]);
-        let rgb = self.accent(View::Water);
-        let accent = [rgb[0], rgb[1], rgb[2], a];
+        let rgb = constellation::LIGHT;
+        let accent = constellation::ink(alpha);
         let now = Instant::now();
 
         // Reminder interval picker.
@@ -42,17 +42,21 @@ impl App {
             draw_chip(pm, font, r, &label, i == self.water.interval, self.hot_t(r, s), rgb, s, alpha);
         }
 
-        // Left: a ring around a glass that fills with today's count.
+        // Left: a ring that fills with today's count, with a dot inside it for each glass of the goal.
         let (rx, ry, rr) = RING;
-        gfx::glow(pm, rx * s, ry * s, (rr + 28.0) * s, [rgb[0], rgb[1], rgb[2], (alpha * 34.0) as u8], None);
-        stroke_arc(pm, rx * s, ry * s, rr * s, RING_W * s, 1.0, [255, 255, 255, (alpha * 22.0) as u8]);
-        // The level springs to its new height, so it sloshes a little when a glass is added.
+        let ring = constellation::Ring { cx: rx * s, cy: ry * s, r: rr * s, width: RING_W * s };
+        // The level springs to its new height, so it swings a little when a glass is added.
         let level = (self.glows.follow(KEY_WATER, self.water.progress() as f64, 16.0, 0.55) as f32).clamp(0.0, 1.0);
-        gfx::stroke_arc_gradient(pm, rx * s, ry * s, rr * s, RING_W * s, level, gfx::mix(accent, white, 0.35), accent);
-        draw_water_fill(pm, rx * s, ry * s, (rr - RING_W / 2.0 - 4.0) * s, level, rgb, s, alpha);
+        constellation::draw_ring(pm, ring, level * self.lit(), 0.85, RING_BEAD * s, alpha);
+        let dots = constellation::Ring { r: (rr - 10.0) * s, ..ring };
+        for i in 1..=self.water.goal {
+            let (x, y) = constellation::on_ring(dots, i as f32 / self.water.goal as f32);
+            let c = if i <= self.water.count { constellation::tone(constellation::LIGHT, alpha) } else { constellation::track(alpha) };
+            fill_circle(pm, x, y, 1.6 * s, c);
+        }
         let count = format!("{}/{}", self.water.count, self.water.goal);
-        draw_text_centered(pm, heading, &count, rx * s, (ry + 6.0) * s, 28.0 * s, white, (rr * 2.0 - 8.0) * s);
-        draw_text_centered(pm, font, "glasses", rx * s, (ry + 24.0) * s, 10.0 * s, [215, 225, 240, a], (rr * 2.0 - 8.0) * s);
+        draw_text_centered(pm, heading, &count, rx * s, (ry + 5.0) * s, 25.0 * s, white, (rr * 2.0 - 26.0) * s);
+        draw_text_centered(pm, font, "glasses", rx * s, (ry + 21.0) * s, 10.0 * s, grey, (rr * 2.0 - 8.0) * s);
 
         // Right: title with goal adjusters, and status.
         let cx = WATER_X[1] * s;
@@ -94,10 +98,10 @@ impl App {
             draw_text_centered(pm, font, label, x * s, (WATER_CTRL_Y + 4.0) * s, 12.0 * s, pick(white, grey, hot), 60.0 * s);
         }
         let big = self.hot_t((WATER_X[1] - 20.0, WATER_CTRL_Y - 20.0, 40.0, 40.0), s);
-        draw_big_button(pm, cx, WATER_CTRL_Y * s, 18.0 * s, big, rgb, alpha);
-        let black = [0, 0, 0, a];
-        fill_rect(pm, cx - 7.0 * s, (WATER_CTRL_Y - 1.25) * s, 14.0 * s, 2.5 * s, black);
-        fill_rect(pm, cx - 1.25 * s, (WATER_CTRL_Y - 7.0) * s, 2.5 * s, 14.0 * s, black);
+        draw_big_button(pm, cx, WATER_CTRL_Y * s, 18.0 * s, big, alpha);
+        let white = [255, 255, 255, a];
+        fill_rect(pm, cx - 7.0 * s, (WATER_CTRL_Y - 1.25) * s, 14.0 * s, 2.5 * s, white);
+        fill_rect(pm, cx - 1.25 * s, (WATER_CTRL_Y - 7.0) * s, 2.5 * s, 14.0 * s, white);
     }
 
     /// A click in the Water view. (`cx`, `cy`) is the spot in the view's own coordinates.

@@ -59,17 +59,17 @@ impl App {
                         match note {
                             Note::Heading(h) => {
                                 y += 4.0;
-                                push(&mut lines, &mut y, ChangeKind::Heading, usable(&h), 22.0);
+                                push(&mut lines, &mut y, ChangeKind::Heading, usable(&h), 23.0);
                             }
                             Note::Bullet(b) => {
-                                for (k, row) in crate::wrap(font, &usable(&b), 12.0, width - 18.0).into_iter().enumerate() {
-                                    push(&mut lines, &mut y, if k == 0 { ChangeKind::Bullet } else { ChangeKind::Plain }, row, 17.0);
+                                for (k, row) in crate::wrap(font, &usable(&b), 13.5, width - 18.0).into_iter().enumerate() {
+                                    push(&mut lines, &mut y, if k == 0 { ChangeKind::Bullet } else { ChangeKind::Plain }, row, 19.0);
                                 }
                                 y += 3.0;
                             }
                             Note::Text(t) => {
-                                for row in crate::wrap(font, &usable(&t), 12.0, width - 18.0) {
-                                    push(&mut lines, &mut y, ChangeKind::Plain, row, 17.0);
+                                for row in crate::wrap(font, &usable(&t), 13.5, width - 18.0) {
+                                    push(&mut lines, &mut y, ChangeKind::Plain, row, 19.0);
                                 }
                                 y += 3.0;
                             }
@@ -85,34 +85,24 @@ impl App {
 
     /// The changelog in place of a page: its title, a Back button, and the releases in a card that scrolls.
     pub(super) fn paint_changelog(&self, pm: &mut Pixmap, panel: &Panel, font: &fontdue::Font, heading: &fontdue::Font, tint: [u8; 3], s: f32, frame: Frame, lh: f32) {
-        let (white, grey) = ([255, 255, 255, 255], [160, 160, 172, 255]);
-        crate::draw_text(pm, heading, "Changelog", frame.x * s, 52.0 * s, 24.0 * s, white, 400.0 * s);
-        crate::draw_text(pm, font, "What changed in each version, from the project's releases on GitHub.", frame.x * s, 74.0 * s, 11.5 * s, [150, 150, 164, 255], frame.w * s);
+        let (white, grey) = ([255, 255, 255, 255], NOTE);
+        let big = self.display_font("Changelog").unwrap_or(heading);
+        crate::draw_title(pm, big, "Changelog", (frame.x + 18.0) * s, 53.0 * s, 36.0 * s, white, 400.0 * s);
+        crate::draw_text(pm, font, "What changed in each version, from the project's releases on GitHub.", (frame.x + 18.0) * s, 76.0 * s, 14.5 * s, NOTE, frame.w * s);
 
         // The Back button.
         let (cx, cy) = panel.cursor;
         let back = changelog_back(frame);
         let hot = panel.glows.fade(KEY_SIDE + 30, inside(back, cx, cy));
         let (x, y, w, h) = (back.0 * s, back.1 * s, back.2 * s, back.3 * s);
-        gfx::gradient_rounded(
-            pm,
-            x,
-            y,
-            w,
-            h,
-            h / 2.0,
-            [tint[0], tint[1], tint[2], crate::pick(110.0, 62.0, hot) as u8],
-            [tint[0], tint[1], tint[2], crate::pick(66.0, 30.0, hot) as u8],
-            false,
-        );
-        gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, h / 2.0, s, [tint[0], tint[1], tint[2], 130]);
+        crate::draw_pill(pm, (x, y, w, h), h / 2.0, s, hot, 1.0);
         let tip = [(x + 17.0 * s, y + h / 2.0 - 4.0 * s), (x + 13.0 * s, y + h / 2.0), (x + 17.0 * s, y + h / 2.0 + 4.0 * s)];
-        stroke_points(pm, &tip, false, 1.6 * s, white);
-        crate::draw_text_centered(pm, heading, "Back", x + w / 2.0 + 6.0 * s, y + 19.0 * s, 12.0 * s, white, w - 30.0 * s);
+        stroke_points(pm, &tip, false, 1.6 * s, constellation::ink(1.0));
+        crate::draw_text_centered(pm, heading, "Back", x + w / 2.0 + 6.0 * s, y + 19.0 * s, 13.0 * s, constellation::ink(1.0), w - 30.0 * s);
 
         // The card with the releases.
         let card = (frame.x, CHANGELOG_TOP, frame.w, lh - CHANGELOG_TOP - 18.0);
-        crate::draw_card(pm, card, 14.0, s, 1.0, 0.0, tint);
+        super::paint::paint_card(pm, card, s);
         let (lines, _) = self.changelog_lines(font, heading, frame.w - 44.0);
         let (top, bottom) = (card.1 + 8.0, card.1 + card.3 - 8.0);
         let accent = [tint[0], tint[1], tint[2], 255];
@@ -122,22 +112,22 @@ impl App {
             if ly < top || ly + 18.0 > bottom {
                 continue;
             }
-            let x = card.0 + 22.0;
+            let x = card.0 + 18.0;
             match &line.kind {
                 ChangeKind::Version(date) => {
                     crate::draw_text(pm, heading, &line.text, x * s, (ly + 15.0) * s, 15.0 * s, white, (frame.w - 150.0) * s);
                     if !date.is_empty() {
-                        let tw = crate::text_width(font, date, 11.0 * s);
-                        crate::draw_text(pm, font, date, (card.0 + card.2 - 22.0) * s - tw, (ly + 14.0) * s, 11.0 * s, grey, 100.0 * s);
+                        let tw = crate::text_width(font, date, 12.5 * s);
+                        crate::draw_text(pm, font, date, (card.0 + card.2 - 22.0) * s - tw, (ly + 14.0) * s, 12.5 * s, grey, 100.0 * s);
                     }
                     crate::fill_rect(pm, x * s, (ly + 22.0) * s, (card.2 - 44.0) * s, s, [255, 255, 255, 22]);
                 }
-                ChangeKind::Heading => crate::draw_text(pm, heading, &line.text, x * s, (ly + 13.0) * s, 12.5 * s, accent, (frame.w - 44.0) * s),
+                ChangeKind::Heading => crate::draw_text(pm, heading, &line.text, x * s, (ly + 13.0) * s, 14.0 * s, constellation::ink(1.0), (frame.w - 44.0) * s),
                 ChangeKind::Bullet => {
                     crate::fill_circle(pm, (x + 4.0) * s, (ly + 8.0) * s, 2.0 * s, accent);
-                    crate::draw_text(pm, font, &line.text, (x + 18.0) * s, (ly + 12.0) * s, 12.0 * s, [220, 220, 230, 255], (frame.w - 62.0) * s);
+                    crate::draw_text(pm, font, &line.text, (x + 18.0) * s, (ly + 13.0) * s, 13.5 * s, [220, 220, 230, 255], (frame.w - 62.0) * s);
                 }
-                ChangeKind::Plain => crate::draw_text(pm, font, &line.text, (x + 18.0) * s, (ly + 12.0) * s, 12.0 * s, [200, 200, 212, 255], (frame.w - 62.0) * s),
+                ChangeKind::Plain => crate::draw_text(pm, font, &line.text, (x + 18.0) * s, (ly + 13.0) * s, 13.5 * s, [208, 215, 220, 255], (frame.w - 62.0) * s),
             }
         }
         // A scroll bar when there is more than fits.

@@ -1,4 +1,4 @@
-# Writes THIRD-PARTY-LICENSES.txt: the licence of every crate that is built into sky-island.exe, as their
+# Writes THIRD-PARTY-LICENSES.txt: the licence of every crate and font that is built into sky-island.exe, as their
 # licences ask (MIT, Apache and the others require the notice to travel with the program).
 # The texts are read from the crates' own folders, so run `cargo build` once first.
 #
@@ -58,6 +58,16 @@ foreach ($crate in ($crates.Values | Sort-Object Name, Version)) {
     }
 }
 
+# The fonts built into the program. Each <Name>-<Style>.ttf in assets\fonts must have its licence beside it: <Name>-OFL.txt.
+$fonts = @(Get-ChildItem 'assets\fonts' -Filter '*.ttf' | Sort-Object Name)
+foreach ($font in $fonts) {
+    $licence = Join-Path $font.DirectoryName (($font.BaseName -split '-')[0] + '-OFL.txt')
+    if (-not (Test-Path $licence)) { throw "No licence file for the font $($font.Name): expected $licence" }
+    $text = ([IO.File]::ReadAllText($licence, [Text.Encoding]::UTF8) -replace "`r`n", "`n").Trim()
+    if (-not $groups.Contains($text)) { $groups[$text] = New-Object System.Collections.Generic.List[string] }
+    $groups[$text].Add("$($font.BaseName) (font)")
+}
+
 $out = New-Object System.Text.StringBuilder
 [void]$out.AppendLine('Sky Island and its third-party software')
 [void]$out.AppendLine('======================================')
@@ -66,8 +76,9 @@ $out = New-Object System.Text.StringBuilder
 [void]$out.AppendLine('')
 [void]$out.AppendLine('It is built with the open-source Rust crates listed below. Each one is used under the')
 [void]$out.AppendLine('licence named next to it (where a crate offers a choice, any of the named licences may be')
-[void]$out.AppendLine('used), and the licence texts follow the list. Sky Island does not bundle a font: it draws')
-[void]$out.AppendLine('with a font that is already installed on the computer.')
+[void]$out.AppendLine('used), and the licence texts follow the list. The big titles use the fonts listed under Fonts,')
+[void]$out.AppendLine('which are built into the program. All other text is drawn with a font that is already')
+[void]$out.AppendLine('installed on the computer.')
 [void]$out.AppendLine('')
 [void]$out.AppendLine("Crates ($($crates.Count))")
 [void]$out.AppendLine('------')
@@ -75,6 +86,10 @@ foreach ($crate in ($crates.Values | Sort-Object Name, Version)) {
     $repo = if ($crate.Repo) { "  $($crate.Repo)" } else { '' }
     [void]$out.AppendLine("$($crate.Name) $($crate.Version)  [$($crate.License)]$repo")
 }
+[void]$out.AppendLine('')
+[void]$out.AppendLine("Fonts ($($fonts.Count))")
+[void]$out.AppendLine('-----')
+foreach ($font in $fonts) { [void]$out.AppendLine("$($font.BaseName)  [OFL-1.1]") }
 [void]$out.AppendLine('')
 [void]$out.AppendLine('Licence texts')
 [void]$out.AppendLine('-------------')

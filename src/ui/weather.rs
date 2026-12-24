@@ -77,7 +77,7 @@ impl App {
         let heading = self.heading_font().unwrap_or(font);
         let a = (alpha * 255.0) as u8;
         let (white, grey) = ([255, 255, 255, a], [165, 165, 175, a]);
-        let rgb = self.accent(View::Weather);
+        let rgb = constellation::LIGHT;
 
         let Some(place) = &self.settings.place else {
             draw_sky(pm, Sky::PartlyCloudy, true, 210.0 * s, 62.0 * s, 1.1 * s, a);
@@ -95,11 +95,12 @@ impl App {
 
         let f = self.settings.fahrenheit;
         let sky = weather::sky(report.code);
-        let tint = |c: [u8; 3], k: f32| [c[0], c[1], c[2], (alpha * k) as u8];
-        gfx::glow(pm, 68.0 * s, 64.0 * s, 70.0 * s, tint(rgb, 30.0), None);
 
-        // The current weather: the sky, the temperature, and a few details.
-        draw_sky(pm, sky, report.daytime, 68.0 * s, 64.0 * s, 1.3 * s, a);
+        // The current weather: the sky inside a ring that shows where the temperature is between the day's low and high.
+        let ring = constellation::Ring { cx: 64.0 * s, cy: 70.0 * s, r: 31.0 * s, width: 3.6 * s };
+        let warm = report.days.first().map_or(0.0, |d| between(report.temp, d.low, d.high));
+        constellation::draw_ring(pm, ring, warm * self.lit(), 0.8, 3.6 * s, alpha);
+        draw_sky(pm, sky, report.daytime, ring.cx, ring.cy, 0.9 * s, a);
         let temp = format!("{}\u{00B0}", weather::degrees(report.temp, f));
         draw_text(pm, heading, &temp, 116.0 * s, 78.0 * s, 38.0 * s, white, 120.0 * s);
         let tw = text_width(heading, &temp, 38.0 * s);
@@ -111,14 +112,14 @@ impl App {
             let w = text_width(font, text, 11.0 * s).min(160.0 * s);
             draw_text(pm, font, text, right - w, y * s, 11.0 * s, c, 160.0 * s);
         };
-        line(50.0, &place.name, [200, 200, 210, a]);
+        line(45.0, &place.name, [200, 200, 210, a]);
         let today = report.days.first();
         if let Some(d) = today {
-            line(68.0, &format!("High {}\u{00B0}  Low {}\u{00B0}", weather::degrees(d.high, f), weather::degrees(d.low, f)), white);
+            line(62.0, &format!("High {}\u{00B0}  Low {}\u{00B0}", weather::degrees(d.high, f), weather::degrees(d.low, f)), white);
         }
-        line(84.0, &format!("Feels like {}\u{00B0}", weather::degrees(report.feels, f)), grey);
-        line(100.0, &format!("Humidity {}%", report.humidity), grey);
-        line(116.0, &format!("Wind {}", weather::wind_text(report.wind, f)), grey);
+        line(78.0, &format!("Feels like {}\u{00B0}", weather::degrees(report.feels, f)), grey);
+        line(93.0, &format!("Humidity {}%", report.humidity), grey);
+        line(108.0, &format!("Wind {}", weather::wind_text(report.wind, f)), grey);
 
         // The days ahead.
         fill_rect(pm, 24.0 * s, 118.0 * s, 372.0 * s, s, [255, 255, 255, (alpha * 14.0) as u8]);
@@ -141,6 +142,11 @@ impl App {
     }
 }
 
+/// Where `now` is between `low` and `high`, 0 to 1.
+fn between(now: f32, low: f32, high: f32) -> f32 {
+    if high > low { ((now - low) / (high - low)).clamp(0.0, 1.0) } else { 0.5 }
+}
+
 /// "Mon", "Tue"... for a date written "2026-11-03"; nothing if it is not a date.
 fn day_name(date: &str) -> &'static str {
     const NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -153,11 +159,11 @@ fn day_name(date: &str) -> &'static str {
 /// One drawing of the sky, centred on (`cx`, `cy`) with a size of `k` pixels per unit: the picture is about
 /// 40 units across. Clear nights show a moon instead of the sun.
 pub(crate) fn draw_sky(pm: &mut Pixmap, sky: Sky, daytime: bool, cx: f32, cy: f32, k: f32, a: u8) {
-    let sun = [255, 196, 64, a];
-    let moon = [236, 236, 210, a];
-    let cloud = [226, 231, 240, a];
-    let grey_cloud = [160, 168, 184, a];
-    let blue = [90, 170, 255, a];
+    let sun = [255, 214, 150, a];
+    let moon = sun;
+    let cloud = [222, 230, 236, a];
+    let grey_cloud = [148, 157, 164, a];
+    let drop = [255, 236, 208, a];
     let p = |dx: f32, dy: f32| (cx + dx * k, cy + dy * k);
     let body = |pm: &mut Pixmap, x: f32, y: f32, r: f32| {
         if daytime { draw_sun_disc(pm, cx + x * k, cy + y * k, r * k, sun) } else { draw_moon(pm, cx + x * k, cy + y * k, r * k, moon) }
@@ -177,7 +183,7 @@ pub(crate) fn draw_sky(pm: &mut Pixmap, sky: Sky, daytime: bool, cx: f32, cy: f3
             for (i, (x1, x2)) in [(-14.0, 14.0), (-10.0, 18.0), (-14.0, 8.0)].into_iter().enumerate() {
                 let (a1, b1) = p(x1, 8.0 + i as f32 * 5.0);
                 let (a2, _) = p(x2, 0.0);
-                stroke_line(pm, a1, b1, a2, b1, 2.2 * k, [190, 196, 208, a]);
+                stroke_line(pm, a1, b1, a2, b1, 2.2 * k, [182, 190, 196, a]);
             }
         }
         Sky::Drizzle | Sky::Rain => {
@@ -185,7 +191,7 @@ pub(crate) fn draw_sky(pm: &mut Pixmap, sky: Sky, daytime: bool, cx: f32, cy: f3
             let len = if sky == Sky::Rain { 8.0 } else { 4.5 };
             for x in [-9.0, 0.0, 9.0] {
                 let (x1, y1) = p(x, 8.0);
-                stroke_line(pm, x1, y1, x1 - 2.4 * k, y1 + len * k, 2.0 * k, blue);
+                stroke_line(pm, x1, y1, x1 - 2.4 * k, y1 + len * k, 2.0 * k, drop);
             }
         }
         Sky::Snow => {
@@ -196,7 +202,7 @@ pub(crate) fn draw_sky(pm: &mut Pixmap, sky: Sky, daytime: bool, cx: f32, cy: f3
             }
         }
         Sky::Thunder => {
-            draw_cloud(pm, cx, cy - 6.0 * k, 0.95 * k, [120, 128, 146, a]);
+            draw_cloud(pm, cx, cy - 6.0 * k, 0.95 * k, [113, 121, 128, a]);
             fill_path(pm, &[p(1.0, 4.0), p(-5.0, 13.0), p(-0.5, 13.0), p(-3.0, 20.0), p(5.0, 10.0), p(0.5, 10.0), p(3.5, 4.0)], sun);
         }
     }
@@ -264,6 +270,14 @@ mod tests {
         assert_eq!(day_name("2026-11-02"), "Mon");
         assert_eq!(day_name("2026-11-08"), "Sun");
         assert_eq!(day_name("soon"), "");
+    }
+
+    #[test]
+    fn the_ring_shows_where_the_temperature_is_between_low_and_high() {
+        assert_eq!(between(25.0, 20.0, 30.0), 0.5);
+        assert_eq!(between(10.0, 20.0, 30.0), 0.0);
+        assert_eq!(between(35.0, 20.0, 30.0), 1.0);
+        assert_eq!(between(20.0, 20.0, 20.0), 0.5, "a day of one temperature");
     }
 
     #[test]

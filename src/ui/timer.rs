@@ -7,7 +7,10 @@ const KEY_TIMER_PLAY: u64 = 0x4000_0000_0000_0002;
 // Ring and controls shared by the timer and water views, in logical pixels.
 pub(crate) const RING: (f32, f32, f32) = (104.0, 100.0, 48.0); // center x, center y, radius
 
-pub(crate) const RING_W: f32 = 7.0;
+pub(crate) const RING_W: f32 = 5.0;
+
+/// The bead where the light of the ring ends.
+pub(crate) const RING_BEAD: f32 = 4.6;
 
 // Timer view: preset chips on top, plus / minus buttons above and below the hours, minutes and
 // seconds, then start / pause and reset side by side.
@@ -25,7 +28,7 @@ const TIMER_CTRL_Y: f32 = 140.0;
 
 const TIMER_START_X: f32 = 263.0;
 
-/// The red Stop button shown while the timer's alarm rings.
+/// The Stop button shown while the timer's alarm rings.
 const STOP_BUTTON: (f32, f32, f32, f32) = (TIMER_COLS[1] - 62.0, TIMER_CTRL_Y - 16.0, 124.0, 32.0);
 
 const TIMER_RESET_X: f32 = 323.0;
@@ -93,7 +96,7 @@ impl App {
         let Some(font) = &self.font else { return };
         let a = (alpha * 255.0) as u8;
         let grey = [165, 165, 175, a];
-        let rgb = self.accent(View::Timer);
+        let rgb = constellation::LIGHT;
         let idle = self.timer.is_idle();
         let finished = self.notices.alert_until.is_some() && self.notices.alert_msg == TIMES_UP;
         // Quick choices for the length, or a reminder of the keys while a number is being typed.
@@ -115,16 +118,13 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
         let grey = [165, 165, 175, a];
-        let rgb = self.accent(View::Timer);
-        let accent = [rgb[0], rgb[1], rgb[2], a];
-        let light = gfx::mix(accent, white, 0.35);
         let now = Instant::now();
         let idle = self.timer.is_idle();
         // Left: a ring that empties as the time runs down, with the time inside.
         let (rx, ry, rr) = RING;
-        gfx::glow(pm, rx * s, ry * s, (rr + 28.0) * s, [rgb[0], rgb[1], rgb[2], (alpha * if self.timer.running() { 44.0 } else { 26.0 }) as u8], None);
-        stroke_arc(pm, rx * s, ry * s, rr * s, RING_W * s, 1.0, [255, 255, 255, (alpha * 22.0) as u8]);
-        gfx::stroke_arc_gradient(pm, rx * s, ry * s, rr * s, RING_W * s, self.timer.fraction_left(now), light, accent);
+        let ring = constellation::Ring { cx: rx * s, cy: ry * s, r: rr * s, width: RING_W * s };
+        let power = if self.timer.running() { 1.0 } else { 0.55 };
+        constellation::draw_ring(pm, ring, self.timer.fraction_left(now) * self.lit(), power, RING_BEAD * s, alpha);
         let time = fmt_remaining(self.timer.remaining(now));
         let size = if time.len() > 5 { 22.0 } else { 30.0 };
         draw_text_centered(pm, heading, &time, rx * s, (ry + size / 3.0) * s, size * s, white, (rr * 2.0 - 8.0) * s);
@@ -135,7 +135,7 @@ impl App {
         } else {
             "Ready"
         };
-        draw_text_centered(pm, font, caption, rx * s, (ry + 28.0) * s, 10.0 * s, if idle { grey } else { light }, (rr * 2.0 - 8.0) * s);
+        draw_text_centered(pm, font, caption, rx * s, (ry + 28.0) * s, 10.0 * s, if idle { grey } else { constellation::ink(alpha) }, (rr * 2.0 - 8.0) * s);
     }
 
     /// Right: the length as hours, minutes and seconds, each with a plus above and a minus below.
@@ -145,13 +145,13 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
         let grey = [165, 165, 175, a];
-        let rgb = self.accent(View::Timer);
+        let rgb = constellation::LIGHT;
         let accent = [rgb[0], rgb[1], rgb[2], a];
         let idle = self.timer.is_idle();
         let finished = self.notices.alert_until.is_some() && self.notices.alert_msg == TIMES_UP;
         // Right: the length as hours, minutes and seconds, each with a plus above and a minus below.
         if finished {
-            draw_text_centered(pm, heading, TIMES_UP, TIMER_COLS[1] * s, 92.0 * s, 22.0 * s, accent, 190.0 * s);
+            draw_text_centered(pm, heading, TIMES_UP, TIMER_COLS[1] * s, 92.0 * s, 22.0 * s, constellation::ink(alpha), 190.0 * s);
             draw_text_centered(pm, font, "Press Stop to silence it", TIMER_COLS[1] * s, 112.0 * s, 11.0 * s, grey, 190.0 * s);
         } else {
             let (h, m, sec) = self.timer.parts();
@@ -210,7 +210,7 @@ impl App {
         }
     }
 
-    /// While the alarm rings: one big red Stop button, like a phone's timer (only this button stops it).
+    /// While the alarm rings: one big glowing Stop button, like a phone's timer (only this button stops it).
     fn timer_stop_button(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let Some(font) = &self.font else { return };
         let heading = self.heading_font().unwrap_or(font);
@@ -218,13 +218,14 @@ impl App {
         let white = [255, 255, 255, a];
         let r = STOP_BUTTON;
         let hot = self.hot_t(r, s);
-        let red = [255, 82, 72];
-        gfx::glow(pm, (r.0 + r.2 / 2.0) * s, (r.1 + r.3 / 2.0) * s, 70.0 * s, [red[0], red[1], red[2], (alpha * pick(70.0, 44.0, hot)) as u8], None);
-        let top = gfx::mix([red[0], red[1], red[2], a], white, pick(0.28, 0.12, hot));
-        gfx::gradient_rounded(pm, r.0 * s, r.1 * s, r.2 * s, r.3 * s, r.3 * s / 2.0, top, [red[0], red[1], red[2], a], false);
+        let black = constellation::on_light(alpha);
+        let pill = (r.0 * s, r.1 * s, r.2 * s, r.3 * s);
+        constellation::lit_outline(pm, pill, pill.3 / 2.0, s * pick(2.4, 1.6, hot), alpha);
+        let fill = gfx::mix(constellation::tone(constellation::LIGHT, alpha), white, 0.35 * hot);
+        constellation::fill_pill(pm, pill, pill.3 / 2.0, fill);
         let (cx, cy) = (r.0 + 34.0, r.1 + r.3 / 2.0);
-        fill_rounded(pm, (cx - 5.0) * s, (cy - 5.0) * s, 10.0 * s, 10.0 * s, 2.0 * s, white);
-        draw_text_centered(pm, heading, "Stop", (r.0 + r.2 / 2.0 + 10.0) * s, (cy + 5.0) * s, 15.0 * s, white, 70.0 * s);
+        fill_rounded(pm, (cx - 5.0) * s, (cy - 5.0) * s, 10.0 * s, 10.0 * s, 2.0 * s, black);
+        draw_text_centered(pm, heading, "Stop", (r.0 + r.2 / 2.0 + 10.0) * s, (cy + 5.0) * s, 15.0 * s, black, 70.0 * s);
     }
 
     /// Reset, and the big start / pause button.
@@ -233,7 +234,6 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
         let grey = [165, 165, 175, a];
-        let rgb = self.accent(View::Timer);
         // Reset, and the big start / pause button.
         let reset = (TIMER_RESET_X - 26.0, TIMER_CTRL_Y - 11.0, 52.0, 22.0);
         let reset_hot = self.hot_t(reset, s);
@@ -242,9 +242,10 @@ impl App {
         }
         draw_text_centered(pm, font, "Reset", TIMER_RESET_X * s, (TIMER_CTRL_Y + 4.0) * s, 12.0 * s, pick(white, grey, reset_hot), 60.0 * s);
         let big = self.hot_t((TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0), s);
-        draw_big_button(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, 18.0 * s, big, rgb, alpha);
+        let held = self.press_k((TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0), s);
+        draw_big_button(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, 18.0 * s * held, big, alpha);
         let pause = self.glows.follow(KEY_TIMER_PLAY, if self.timer.running() { 1.0 } else { 0.0 }, 30.0, 0.85) as f32;
-        draw_play_pause(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, s * 0.8, [0, 0, 0, a], pause);
+        draw_play_pause(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, s * 0.8 * held, [255, 255, 255, a], pause);
     }
 
     /// Start typing one of the timer's numbers: take the keyboard, remembering where it came from.

@@ -131,11 +131,11 @@ impl App {
         let heading = self.heading_font().unwrap_or(font);
         let a = (alpha * 255.0) as u8;
         let (white, grey) = ([255, 255, 255, a], [165, 165, 175, a]);
-        let rgb = self.accent(View::Prayer);
+        let rgb = constellation::LIGHT;
         let centred = |pm: &mut Pixmap, text: &str, y: f32, ink: [u8; 4]| draw_text_centered(pm, font, text, 210.0 * s, y * s, 12.0 * s, ink, 340.0 * s);
 
         let Some(place) = &self.settings.place else {
-            draw_moon(pm, 210.0 * s, 62.0 * s, 20.0 * s, [236, 236, 210, a]);
+            draw_moon(pm, 210.0 * s, 62.0 * s, 20.0 * s, [255, 214, 150, a]);
             centred(pm, "Set your city to see the prayer times", 98.0, grey);
             draw_chip(pm, font, SET_CITY_BUTTON, "Open Settings", false, self.hot_t(SET_CITY_BUTTON, s), rgb, s, alpha);
             return;
@@ -148,7 +148,7 @@ impl App {
             } else {
                 "Loading the prayer times..."
             };
-            draw_moon(pm, 210.0 * s, 66.0 * s, 20.0 * s, [236, 236, 210, a]);
+            draw_moon(pm, 210.0 * s, 66.0 * s, 20.0 * s, [255, 214, 150, a]);
             centred(pm, text, 108.0, grey);
             draw_text_centered(pm, font, &place.name, 210.0 * s, 126.0 * s, 10.5 * s, [130, 130, 144, a], 340.0 * s);
             return;
@@ -157,14 +157,17 @@ impl App {
         let f24 = self.settings.clock_24h;
         let time = |minute: u32| fmt_clock(minute / 60, minute % 60, f24);
         let next = prayer::next_prayer(table, today, secs);
-        gfx::glow(pm, 70.0 * s, 62.0 * s, 70.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 26.0) as u8], None);
 
-        // Left: the next prayer and how long until it.
+        // Left: the next prayer and how long until it, beside a ring that fills as it comes nearer.
         if let Some(n) = next {
+            let until = prayer::secs_until(&n, today, secs);
+            let ring = constellation::Ring { cx: 62.0 * s, cy: 68.0 * s, r: 29.0 * s, width: 3.6 * s };
+            constellation::draw_ring(pm, ring, prayer::waited(day, secs, until) * self.lit(), 0.85, 3.6 * s, alpha);
+            draw_moon(pm, ring.cx, ring.cy, 12.0 * s, [255, 214, 150, a]);
             let when = if n.date > today { format!("tomorrow at {}", time(n.minute)) } else { format!("at {}", time(n.minute)) };
-            draw_text(pm, font, &format!("Next: {}", prayer::NAMES[n.index]), 24.0 * s, 50.0 * s, 12.0 * s, [rgb[0], rgb[1], rgb[2], a], 200.0 * s);
-            draw_text(pm, heading, &prayer::countdown(prayer::secs_until(&n, today, secs)), 24.0 * s, 80.0 * s, 26.0 * s, white, 220.0 * s);
-            draw_text(pm, font, &when, 24.0 * s, 98.0 * s, 11.0 * s, grey, 200.0 * s);
+            draw_text(pm, font, &format!("Next: {}", prayer::NAMES[n.index]), 108.0 * s, 54.0 * s, 12.0 * s, constellation::ink(alpha), 110.0 * s);
+            draw_text(pm, heading, &prayer::countdown(until), 108.0 * s, 80.0 * s, 22.0 * s, white, 180.0 * s);
+            draw_text(pm, font, &when, 108.0 * s, 97.0 * s, 11.0 * s, grey, 180.0 * s);
         }
         // Right: the city and the Hijri date.
         let mut line = |y: f32, text: &str, c: [u8; 4]| {
@@ -182,11 +185,10 @@ impl App {
             let passed = day.times[i] * 60 <= secs;
             if is_next {
                 let (x, y, w, h) = ((cx - 29.0) * s, 117.0 * s, 58.0 * s, 44.0 * s);
-                gfx::gradient_rounded(pm, x, y, w, h, 10.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 70.0) as u8], [rgb[0], rgb[1], rgb[2], (alpha * 30.0) as u8], false);
-                gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, 10.0 * s, s, [rgb[0], rgb[1], rgb[2], (alpha * 100.0) as u8]);
+                constellation::lit_outline(pm, (x, y, w, h), 12.0 * s, s, alpha);
             }
             let (name_ink, time_ink) = match (is_next, passed || i == prayer::SUNRISE) {
-                (true, _) => (white, white),
+                (true, _) => (constellation::ink(alpha), white),
                 (false, true) => ([125, 125, 138, a], [150, 150, 162, a]),
                 (false, false) => (grey, [225, 225, 232, a]),
             };

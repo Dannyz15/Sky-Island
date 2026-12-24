@@ -1,0 +1,76 @@
+name: Windows packages
+
+# Builds the Windows files (the setup, the .msi and the Microsoft Store package) with their SHA-256 files, and keeps
+# them as downloads on the run's page ("Artifacts"). It only builds: it has no permission to touch Releases or the
+# Store. The owner downloads the files, tests them, and attaches them to the release or uploads them by hand.
+#   - "Run workflow" on the Actions page builds from the branch chosen there, to test before tagging.
+#   - Pushing a release tag (v1.2.3) builds the files for that release.
+#   - A pull request that changes how the packages are made builds them too, to show that it still works.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - Packager.toml
+      - packaging/**
+      - scripts/package.ps1
+      - scripts/package-store.ps1
+      - scripts/third-party.ps1
+      - .github/workflows/windows-packages.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The release tag (v1.2.3) for a release build, otherwise the commit: a branch or pull request name may hold a "/",
+  # which an artifact name cannot.
+  BUILD_NAME: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.sha }}
+
+# Packages are built without the cache: what is released is built from scratch.
+jobs:
+  installers:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
+      # Runs the tests, builds the release program and makes the setup and the .msi into dist/.
+      - name: Build the setup and the .msi
+        shell: pwsh
+        run: ./scripts/package.ps1
+      - name: Checksums
+        shell: bash
+        working-directory: dist
+        run: |
+          for f in Sky-Island-Setup-*.exe Sky-Island-*.msi; do sha256sum "$f" > "$f.sha256"; done
+          cat *.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sky-island-windows-${{ env.BUILD_NAME }}
+          path: |
+            dist/Sky-Island-Setup-*.exe
+            dist/Sky-Island-*.msi
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  # Apart from the installers: this file goes to Partner Center, never to a GitHub release.
+  store:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the Store package
+        shell: pwsh
+        run: ./scripts/package-store.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sky-island-store-${{ env.BUILD_NAME }}
+          path: dist/Sky-Island-*.msix
+          if-no-files-found: error
+          retention-days: 30

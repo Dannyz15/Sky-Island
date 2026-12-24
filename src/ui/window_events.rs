@@ -66,13 +66,19 @@ impl App {
             self.last_tick = Instant::now();
             self.request_redraw();
         } else {
+            self.pointer.down = true;
+            self.strike();
             self.click();
+            self.request_redraw();
         }
     }
 
     /// The left button came up.
     pub(super) fn on_left_released(&mut self) {
         self.volume.drag = false;
+        if std::mem::take(&mut self.pointer.down) {
+            self.request_redraw();
+        }
         if let Some(at) = self.play.scrub.take() {
             if let Some(handle) = &self.play.handle {
                 handle.send(Command::Seek(at));

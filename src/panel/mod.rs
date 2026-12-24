@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use softbuffer::{Context, Surface};
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{Paint, PathBuilder, Pixmap, Stroke, Transform};
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -30,6 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed};
 
 use crate::motion::Glows;
 use crate::settings::{self, ClipKeep, EyeStyle, Motion, NotchGlass, NotchShape, NotchSize, Range, Screen, Settings, ThemeMode};
+use crate::ui::constellation;
 use crate::{App, View, appicon, gfx, store, theme};
 
 mod cards;
@@ -60,38 +61,40 @@ use scroll::*;
 use spot::*;
 use values::*;
 
-const WIDTH: f64 = 840.0;
-const HEIGHT: f64 = 700.0;
-const SIDEBAR_W: f32 = 212.0;
-const SIDE_TOP: f32 = 62.0;
-const SIDE_ITEM_H: f32 = 36.0;
+const WIDTH: f64 = 980.0;
+const HEIGHT: f64 = 734.0;
+const SIDEBAR_W: f32 = 220.0;
+const SIDE_TOP: f32 = 60.0;
+const SIDE_ITEM_H: f32 = 38.0;
 /// The room a section heading takes in the sidebar, and the gap above About.
-const SIDE_HEAD_H: f32 = 28.0;
+const SIDE_HEAD_H: f32 = 30.0;
 const SIDE_ABOUT_GAP: f32 = 14.0;
 const CONTENT_TOP: f32 = 100.0;
 /// The page's content is at least this wide (the width it has in the default window) and at most MAX_CONTENT_W.
 const MIN_CONTENT_W: f32 = WIDTH as f32 - SIDEBAR_W - 60.0;
-const MAX_CONTENT_W: f32 = 720.0;
+const MAX_CONTENT_W: f32 = 760.0;
 /// The smallest the window can be made, in logical pixels: as wide as the default, and tall enough for the sidebar.
 const MIN_HEIGHT: f64 = 640.0;
 /// Where the scrolling part of a page starts, below the title and its line.
 const SCROLL_TOP: f32 = 88.0;
 /// Room left under the last card when a page is scrolled to the end.
-const BOTTOM_PAD: f32 = 24.0;
-const ROW_H: f32 = 56.0;
+const BOTTOM_PAD: f32 = 20.0;
+const ROW_H: f32 = 62.0;
 /// How far apart the lines of the text under a row's label are, and the size of that text.
-const DESC_LINE_H: f32 = 14.0;
-const DESC_PX: f32 = 11.0;
-const GROUP_LABEL_H: f32 = 24.0;
+const DESC_LINE_H: f32 = 18.0;
+const DESC_PX: f32 = 14.0;
+const GROUP_LABEL_H: f32 = 28.0;
 const GROUP_GAP: f32 = 16.0;
 const SLIDER_W: f32 = 150.0;
+/// The grey of the smaller text: bright enough to read easily on black.
+const NOTE: [u8; 4] = [202, 210, 218, 255];
 const SLIDER_TEXT_W: f32 = 62.0;
 /// How long "Reset to defaults" waits for a second click.
 const RESET_WINDOW: Duration = Duration::from_secs(3);
 /// How long the window takes to fade and slide in when it opens.
 const ENTER: Duration = Duration::from_millis(420);
 /// How long a page takes to fade in when it is chosen.
-const PAGE_FADE: Duration = Duration::from_millis(220);
+const PAGE_FADE: Duration = Duration::from_millis(340);
 const KEY_SIDE: u64 = 0x3000_0000;
 const KEY_SCROLL: u64 = 0x3000_0100;
 
@@ -126,6 +129,8 @@ pub(crate) struct Panel {
     /// The page being shown, and since when (for its fade).
     page: Page,
     page_since: Instant,
+    /// The side the page comes from: 1 from the right (a page further down the sidebar), -1 from the left.
+    page_dir: f32,
     /// When another page was last chosen.
     last_switch: Instant,
     /// "Reset to defaults" was clicked once and waits for a second click until this time.
@@ -141,13 +146,9 @@ pub(crate) struct Panel {
     pub(crate) busy: bool,
     /// The picture each frame is drawn on, kept between frames so a big window does not allocate one every time.
     canvas: Option<Pixmap>,
-    /// The window's background for one size, page colour and look (light or dark): it only changes when those do,
+    /// The window's background for one size and look (light or dark): it only changes when those do,
     /// so it is drawn once.
-    backdrop: Option<(u32, u32, [u8; 3], bool, Pixmap)>,
-    /// The same with the glow of the page's colour, for the page shown.
-    tinted: Option<(u32, u32, [u8; 3], bool, Pixmap)>,
-    /// How strong the corner glow is at each pixel, for a window size (the same for every page colour).
-    glow_mask: Option<((u32, u32), tiny_skia::Mask)>,
+    backdrop: Option<(u32, u32, bool, Pixmap)>,
     /// The fixed part of the page shown, when it is still (see `paint::PageBack`).
     page_back: Option<paint::PageBack>,
     /// The fixed part of the page that is fading in, on a layer, and the layer each frame of the fade is drawn on.
@@ -256,6 +257,7 @@ impl Panel {
             self.redraw();
         }
         if self.page != page {
+            self.page_dir = if page.index() < self.page.index() { -1.0 } else { 1.0 };
             self.page = page;
             // Choosing a page again before the fade of the last choice would have ended (the pages are being clicked
             // through) shows it at once: a fade for each click kept every frame the heavy kind.

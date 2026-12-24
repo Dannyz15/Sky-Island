@@ -28,7 +28,6 @@ pub(crate) enum Toggle {
     IdleEyes,
     Minimal,
     ClosedMusic,
-    ClosedBars,
     ClosedSpin,
     ClosedEdge,
     ClosedSound,
@@ -214,27 +213,9 @@ impl Page {
     /// The heading the sidebar shows above this page, where a new section of pages starts.
     pub(super) fn section(self) -> Option<&'static str> {
         match self {
-            Page::Notch => Some("NOTCH"),
-            Page::Tabs => Some("TABS"),
+            Page::Notch => Some("Notch"),
+            Page::Tabs => Some("Tabs"),
             _ => None,
-        }
-    }
-
-    /// The colour of the page's icon, and of its sliders and choices.
-    pub(super) fn tint(self) -> [u8; 3] {
-        match self {
-            Page::General => [142, 148, 168],
-            Page::Appearance => [170, 112, 255],
-            Page::Notices => [56, 176, 240],
-            Page::Notch => [96, 110, 255],
-            Page::ClosedNotch => [230, 96, 200],
-            Page::Tabs => [255, 176, 64],
-            Page::Music => [255, 82, 124],
-            Page::Location => [64, 196, 124],
-            Page::Sounds => [255, 136, 64],
-            Page::Calendar => [255, 96, 86],
-            Page::Shelf => [140, 200, 70],
-            Page::About => [70, 190, 210],
         }
     }
 }
@@ -259,7 +240,7 @@ const TAB_TILE_H: f32 = 96.0;
 const TAB_GAP: f32 = 10.0;
 pub(super) const TAB_GRID_H: f32 = 2.0 * TAB_TILE_H + TAB_GAP;
 /// How far below the top of its row the tab grid starts (under the row's label and its line).
-const TAB_GRID_TOP: f32 = 58.0;
+const TAB_GRID_TOP: f32 = 64.0;
 
 /// Tile `i` of the tab grid whose control is `ctrl`.
 pub(super) fn tab_tile(ctrl: Rect, i: usize) -> Rect {
@@ -368,13 +349,12 @@ fn page_rows(page: Page) -> Vec<(&'static str, Vec<RowSpec>)> {
             (
                 "Music",
                 vec![
-                    ("Show music", "The album cover and moving bars on the closed notch while a song plays", T(Toggle::ClosedMusic), ""),
-                    ("Moving bars", "Five bars that rise and fall beside the clock", T(Toggle::ClosedBars), ""),
-                    ("Spinning record", "The cover turns like a record; off keeps it still", T(Toggle::ClosedSpin), ""),
-                    ("Edge glow", "A thin line along the notch in the cover's colour that breathes", T(Toggle::ClosedEdge), ""),
+                    ("Show music", "The song as a small constellation, and its name, on the closed notch while a song plays", T(Toggle::ClosedMusic), ""),
+                    ("Pulsing light", "The light round the stars swells and fades with the song; off keeps it steady", T(Toggle::ClosedSpin), ""),
+                    ("Edge glow", "A thin line of light along the notch that breathes", T(Toggle::ClosedEdge), ""),
                     (
-                        "Bars follow the sound",
-                        "Listens to the sound this PC plays, only while the bars show and only on this PC, so they rise with the music. Off, they move to a made-up beat",
+                        "Light follows the sound",
+                        "Listens to the sound this PC plays, only while the light moves and only on this PC, so it swells with the music. Off, it moves to a made-up beat",
                         T(Toggle::ClosedSound),
                         "",
                     ),
@@ -540,12 +520,12 @@ fn ctrl_rect(kind: Kind, btn: &str, row: Rect) -> Rect {
     let right = row.0 + row.2 - 18.0;
     let mid = row.1 + row.3 / 2.0;
     match kind {
-        Kind::Toggle(_) => (right - 40.0, mid - 11.25, 40.0, 22.5),
+        Kind::Toggle(_) => (right - 46.0, mid - 12.5, 46.0, 25.0),
         Kind::Seg(seg) => (right - seg_width(seg), mid - 14.0, seg_width(seg), 28.0),
         Kind::Slider(_) => (right - SLIDER_TEXT_W - 12.0 - SLIDER_W, mid - 2.0, SLIDER_W, 4.0),
         Kind::Pick(_) => (right - 200.0, mid - 14.0, 200.0, 28.0),
         // The zone's name is longer than the others, so its control is wider.
-        Kind::Cycle(Stepper::Zone) => (right - 300.0, mid - 14.0, 300.0, 28.0),
+        Kind::Cycle(Stepper::Zone) => (right - 340.0, mid - 14.0, 340.0, 28.0),
         Kind::Text(_) | Kind::Cycle(_) => (right - 260.0, mid - 14.0, 260.0, 28.0),
         Kind::Button(_) => {
             let w = if btn.len() > 12 { 168.0 } else { 104.0 };

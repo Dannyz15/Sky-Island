@@ -254,7 +254,7 @@ impl App {
     pub(crate) fn draw_companion(&self, pm: &mut Pixmap, s: f32, alpha: f32, fw: f32) {
         let Some(font) = &self.font else { return };
         let a = (alpha * 255.0) as u8;
-        let (cx, cy) = (fw / 2.0, self.closed_size().1 as f32 / 2.0 * s);
+        let (cx, cy) = (self.centre_x(s, fw), self.closed_size().1 as f32 / 2.0 * s);
         let (left, right) = (cx - 13.0 * s, cx + 13.0 * s);
         let eyes_on = self.settings.idle_eyes;
         let style = self.settings.eye_style;

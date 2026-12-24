@@ -2,8 +2,7 @@
 
 use crate::*;
 
-/// A checkbox of `size` physical pixels, ticked when the task is done.
-/// A pill-shaped choice: tinted with `accent` when chosen, a soft highlight while the mouse is over it.
+/// A pill-shaped choice: outlined in light when chosen, a soft highlight while the mouse is over it.
 pub(crate) fn draw_chip(pm: &mut Pixmap, font: &Font, r: (f32, f32, f32, f32), label: &str, on: bool, hot: f32, accent: [u8; 3], s: f32, alpha: f32) {
     let (x, y, w, h) = (r.0 * s, r.1 * s, r.2 * s, r.3 * s);
     let a = (alpha * 255.0) as u8;
@@ -14,12 +13,17 @@ pub(crate) fn draw_chip(pm: &mut Pixmap, font: &Font, r: (f32, f32, f32, f32), l
             gfx::glass_piece(pm, x, y, w, h, h / 2.0, alpha * hot, None, s);
         }
     } else if on {
-        gfx::gradient_rounded(pm, x, y, w, h, h / 2.0, [accent[0], accent[1], accent[2], (alpha * 70.0) as u8], [accent[0], accent[1], accent[2], (alpha * 34.0) as u8], false);
-        gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, h / 2.0, s, [accent[0], accent[1], accent[2], (alpha * 90.0) as u8]);
+        constellation::lit_outline(pm, (x, y, w, h), h / 2.0, s, alpha);
     } else if hot > 0.01 {
         fill_rounded(pm, x, y, w, h, h / 2.0, [255, 255, 255, (alpha * 16.0 * hot) as u8]);
     }
-    let color = if on { [255, 255, 255, a] } else { pick([225, 225, 232, a], [150, 150, 160, a], hot) };
+    let color = if on && !theme::is_glass() {
+        constellation::ink(alpha)
+    } else if on {
+        [255, 255, 255, a]
+    } else {
+        pick([225, 225, 232, a], [150, 150, 160, a], hot)
+    };
     draw_text_centered(pm, font, label, (r.0 + r.2 / 2.0) * s, (r.1 + 13.0) * s, 10.0 * s, color, r.2 * s);
 }
 
@@ -34,95 +38,65 @@ pub(crate) fn draw_round_button(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, hot: 
     }
 }
 
-/// The big round start / add button: a gradient in the tab's colour with a soft glow.
-pub(crate) fn draw_big_button(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, hot: f32, rgb: [u8; 3], alpha: f32) {
-    let a = (alpha * 255.0) as u8;
-    let accent = [rgb[0], rgb[1], rgb[2], a];
-    gfx::glow(pm, cx, cy, r * 2.0, [rgb[0], rgb[1], rgb[2], (alpha * pick(90.0, 56.0, hot)) as u8], None);
-    let r = pick(r + 1.2 * (r / 18.0), r, hot);
-    gfx::gradient_circle(pm, cx, cy, r, gfx::mix(accent, [255, 255, 255, a], 0.3), accent);
+/// The big round play / start / add button: a white circle on black with blue light round it. What is on it is white.
+pub(crate) fn draw_big_button(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, hot: f32, alpha: f32) {
+    gfx::glow(pm, cx, cy, r * 1.9, constellation::tone(constellation::EMBER, alpha * pick(0.75, 0.42, hot)), None);
+    let k = r / 18.0;
+    let r = pick(r + 1.0 * k, r, hot);
     if theme::is_glass() {
-        // A drop of coloured glass: a shine across its top and a bright rim.
-        let k = r / 18.0;
-        gfx::gradient_rounded(pm, cx - r * 0.62, cy - r * 0.9, r * 1.24, r * 0.8, r * 0.4, [255, 255, 255, (alpha * 120.0) as u8], [255, 255, 255, 0], false);
-        gfx::glass_rim(pm, cx - r, cy - r, r * 2.0, r * 2.0, r, 1.2 * k, alpha * 1.4);
-    }
-}
-
-/// Water inside a circle, filled to `frac` with two soft waves on top.
-pub(crate) fn draw_water_fill(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, frac: f32, rgb: [u8; 3], s: f32, alpha: f32) {
-    if frac <= 0.0 {
-        return;
-    }
-    let Some(circle) = PathBuilder::from_circle(cx, cy, r) else { return };
-    let Some(mask) = gfx::mask_of(pm.width(), pm.height(), &circle) else { return };
-    let level = cy + r - 2.0 * r * frac.clamp(0.0, 1.0);
-    for (phase, amp, strong, faint) in [(0.0f32, 2.2f32, 64.0f32, 24.0f32), (2.1, 1.6, 96.0, 44.0)] {
-        let mut pb = PathBuilder::new();
-        let steps = 28;
-        for i in 0..=steps {
-            let x = cx - r + 2.0 * r * i as f32 / steps as f32;
-            let y = level + (x / s * 0.16 + phase + frac * 40.0).sin() * amp * s;
-            if i == 0 {
-                pb.move_to(x, y);
-            } else {
-                pb.line_to(x, y);
-            }
-        }
-        pb.line_to(cx + r, cy + r + 4.0 * s);
-        pb.line_to(cx - r, cy + r + 4.0 * s);
-        pb.close();
-        let Some(path) = pb.finish() else { continue };
-        let stops = vec![
-            tiny_skia::GradientStop::new(0.0, Color::from_rgba8(rgb[0], rgb[1], rgb[2], (alpha * strong) as u8)),
-            tiny_skia::GradientStop::new(1.0, Color::from_rgba8(rgb[0], rgb[1], rgb[2], (alpha * faint) as u8)),
-        ];
-        let from = tiny_skia::Point::from_xy(cx, level);
-        let to = tiny_skia::Point::from_xy(cx, cy + r);
-        let Some(shader) = tiny_skia::LinearGradient::new(from, to, stops, tiny_skia::SpreadMode::Pad, Transform::identity()) else {
-            continue;
-        };
-        let paint = Paint { shader, anti_alias: true, ..Default::default() };
-        pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), Some(&mask));
-    }
-}
-
-pub(crate) fn draw_check(pm: &mut Pixmap, x: f32, y: f32, size: f32, done: bool, amber: [u8; 4], a: u8) {
-    let k = size / 14.0;
-    if done {
-        fill_rounded(pm, x, y, size, size, 4.0 * k, amber);
-        stroke_line(pm, x + 3.5 * k, y + 7.5 * k, x + 6.0 * k, y + 10.0 * k, 1.8 * k, [0, 0, 0, a]);
-        stroke_line(pm, x + 6.0 * k, y + 10.0 * k, x + 10.5 * k, y + 4.5 * k, 1.8 * k, [0, 0, 0, a]);
+        fill_circle(pm, cx, cy, r, constellation::tone([0, 0, 0], alpha * 0.45));
     } else {
-        fill_rounded(pm, x, y, size, size, 4.0 * k, [110, 110, 116, a]);
-        fill_rounded(pm, x + 1.5 * k, y + 1.5 * k, size - 3.0 * k, size - 3.0 * k, 3.0 * k, [0, 0, 0, 255]);
+        constellation::fill_oval(pm, cx - r, cy - r, r * 2.0, r * 2.0, constellation::tone([0, 0, 0], alpha));
     }
+    fill_circle(pm, cx, cy, r, constellation::tone(constellation::LIGHT, alpha * 0.16 * hot));
+    stroke_arc(pm, cx, cy, r - 0.8 * k, 1.7 * k, 1.0, constellation::tone([255, 255, 255], alpha));
 }
 
-/// A toggle switch, 32 by 18 logical pixels with its top-left corner at `x`, `y`.
-/// `on` goes from 0 (off) to 1 (on) and may swing a little past 1: the knob slides, and the green
-/// fades in as it goes.
-pub(crate) fn draw_switch(pm: &mut Pixmap, x: f32, y: f32, s: f32, on: f32, a: u8) {
-    let (w, h) = (32.0 * s, 18.0 * s);
-    let alpha = a as f32 / 255.0;
-    let t = on.clamp(0.0, 1.0);
-    if t < 0.99 {
-        fill_rounded(pm, x, y, w, h, h / 2.0, [255, 255, 255, (alpha * 34.0 * (1.0 - t)) as u8]);
-        gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, h / 2.0, s, [255, 255, 255, (alpha * 30.0 * (1.0 - t)) as u8]);
+/// A round checkbox of `size` pixels: a dim ring, and a disc of light with a tick when the task is done
+/// (`done`, from 0 to 1 and a little past it).
+pub(crate) fn draw_check(pm: &mut Pixmap, x: f32, y: f32, size: f32, done: f32, a: u8) {
+    let k = size / 14.0;
+    let t = done.clamp(0.0, 1.0);
+    if t < 1.0 {
+        stroke_arc(pm, x + size / 2.0, y + size / 2.0, size / 2.0 - 0.8 * k, 1.5 * k, 1.0, [110, 120, 128, (a as f32 * (1.0 - t)) as u8]);
     }
     if t > 0.01 {
-        gfx::glow(pm, x + w / 2.0, y + h / 2.0, 24.0 * s, [70, 210, 120, (alpha * 46.0 * t) as u8], None);
-        let fade = |c: u8| (c as f32 * t) as u8;
-        gfx::gradient_rounded(pm, x, y, w, h, h / 2.0, [104, 228, 148, fade(a)], [50, 188, 102, fade(a)], false);
+        // The disc grows out of the middle, and the tick is drawn from its short end to its long one.
+        let (d, tick) = (size * done, |from: f32, to: f32| ((t - from) / (to - from)).clamp(0.0, 1.0));
+        let (short, long) = (tick(0.3, 0.55), tick(0.55, 1.0));
+        constellation::fill_oval(pm, x + (size - d) / 2.0, y + (size - d) / 2.0, d, d, constellation::tone(constellation::LIGHT, a as f32 / 255.0));
+        let ink = constellation::on_light(a as f32 / 255.0);
+        if short > 0.0 {
+            stroke_line(pm, x + 4.0 * k, y + 7.3 * k, x + (4.0 + 2.2 * short) * k, y + (7.3 + 2.2 * short) * k, 1.6 * k, ink);
+        }
+        if long > 0.0 {
+            stroke_line(pm, x + 6.2 * k, y + 9.5 * k, x + (6.2 + 3.8 * long) * k, y + (9.5 - 4.6 * long) * k, 1.6 * k, ink);
+        }
     }
-    let knob_x = x + h / 2.0 + (w - h) * on;
-    fill_circle(pm, knob_x, y + h / 2.0 + 0.8 * s, 7.0 * s, [0, 0, 0, (alpha * 60.0) as u8]);
-    // White in both looks (the light look turns white into dark, so ask for black there).
-    let knob = if theme::is_light() { [0, 0, 0, a] } else { [255, 255, 255, a] };
-    fill_circle(pm, knob_x, y + h / 2.0, 7.0 * s, knob);
 }
 
-/// A rounded card: a soft gradient with a hairline border, outlined in the accent colour when `hot`.
+/// A dark pill for a button or a value, a little brighter under the mouse. In pixels, `r` the radius of its corners.
+pub(crate) fn draw_pill(pm: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), r: f32, s: f32, hot: f32, alpha: f32) {
+    constellation::fill_pill(pm, (x, y, w, h), r, [234, 246, 255, (alpha * pick(38.0, 22.0, hot)) as u8]);
+    constellation::lit_outline(pm, (x, y, w, h), r, s * 0.7, alpha * hot * 0.4);
+}
+
+/// A toggle switch, 32 by 18 logical pixels with its top-left corner at `x`, `y`: a star on a line.
+/// `on` goes from 0 (off) to 1 (on) and may swing a little past 1: the star moves along the line and lights up as it goes.
+pub(crate) fn draw_switch(pm: &mut Pixmap, x: f32, y: f32, s: f32, on: f32, a: u8) {
+    let alpha = a as f32 / 255.0;
+    let t = on.clamp(0.0, 1.0);
+    let (left, right, cy) = (x + 2.0 * s, x + 30.0 * s, y + 9.0 * s);
+    let cx = x + (8.0 + 16.0 * on) * s;
+    stroke_line(pm, left, cy, right, cy, 1.6 * s, gfx::mix([92, 104, 132, a], constellation::track(alpha), t));
+    if t > 0.01 {
+        stroke_line(pm, left, cy, cx, cy, 1.8 * s, constellation::tone(constellation::LIGHT, alpha * t));
+    }
+    let size = pick(8.6, 7.0, t) * s;
+    stars::draw_star(pm, cx, cy, size, gfx::mix([150, 160, 186, a], [255, 255, 255, a], t), alpha * 0.75 * t);
+}
+
+/// A rounded card: a dark surface, outlined in the accent colour when `hot`.
 pub(crate) fn draw_card(pm: &mut Pixmap, r: (f32, f32, f32, f32), radius: f32, s: f32, alpha: f32, hot: f32, accent: [u8; 3]) {
     let (x, y, w, h) = (r.0 * s, r.1 * s, r.2 * s, r.3 * s);
     if theme::is_glass() {
@@ -132,10 +106,10 @@ pub(crate) fn draw_card(pm: &mut Pixmap, r: (f32, f32, f32, f32), radius: f32, s
         }
         return;
     }
-    let (top, bottom) = (pick(30.0, 20.0, hot), pick(16.0, 9.0, hot));
-    gfx::gradient_rounded(pm, x, y, w, h, radius * s, [255, 255, 255, (alpha * top) as u8], [255, 255, 255, (alpha * bottom) as u8], false);
-    let edge = pick([accent[0], accent[1], accent[2], (alpha * 110.0) as u8], [255, 255, 255, (alpha * 16.0) as u8], hot);
-    gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, radius * s, s, edge);
+    fill_rounded(pm, x, y, w, h, radius * s, [234, 246, 255, (alpha * pick(30.0, 18.0, hot)) as u8]);
+    if hot > 0.01 {
+        gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, radius * s, s, [accent[0], accent[1], accent[2], (alpha * 110.0 * hot) as u8]);
+    }
 }
 
 /// Stroke a clockwise arc starting at 12 o'clock covering `frac` of the circle.
@@ -268,23 +242,15 @@ fn solid(c: [u8; 4]) -> Paint<'static> {
     paint
 }
 
-/// The red "Clear" pill of the shelf and the clipboard: `(x, y, w, h)` in pixels, `hot` how much the mouse is
+/// The "Clear" pill of the shelf and the clipboard: `(x, y, w, h)` in pixels, `hot` how much the mouse is
 /// over it, `size` the text size and `baseline` where the text sits below the top of the pill.
 pub(crate) fn draw_clear_pill(pm: &mut Pixmap, font: &Font, (x, y, w, h): (f32, f32, f32, f32), s: f32, alpha: f32, hot: f32, size: f32, baseline: f32) {
-    let red = [255, 96, 86];
-    gfx::gradient_rounded(
-        pm,
-        x,
-        y,
-        w,
-        h,
-        h / 2.0,
-        [red[0], red[1], red[2], (alpha * pick(80.0, 48.0, hot)) as u8],
-        [red[0], red[1], red[2], (alpha * pick(46.0, 22.0, hot)) as u8],
-        false,
-    );
-    gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, h / 2.0, s, [red[0], red[1], red[2], (alpha * 90.0) as u8]);
-    draw_text_centered(pm, font, "Clear", x + w / 2.0, y + baseline, size, [255, 130, 120, (alpha * 255.0) as u8], w);
+    // Quiet until the mouse is on it: then it turns red, because it cannot be taken back.
+    constellation::fill_pill(pm, (x, y, w, h), h / 2.0, gfx::mix([234, 246, 255, (alpha * 22.0) as u8], [255, 96, 86, (alpha * 70.0) as u8], hot));
+    if hot > 0.01 {
+        gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, h / 2.0, s, [255, 96, 86, (alpha * 90.0 * hot) as u8]);
+    }
+    draw_text_centered(pm, font, "Clear", x + w / 2.0, y + baseline, size, gfx::mix([162, 170, 176, (alpha * 255.0) as u8], [255, 130, 120, (alpha * 255.0) as u8], hot), w);
 }
 
 pub(crate) fn fill_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, c: [u8; 4]) {

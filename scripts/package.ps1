@@ -5,6 +5,7 @@
 # the first time, and checks them against the hashes it has built in.
 #
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+# GitHub runs it too: see .github\workflows\windows-packages.yml.
 #
 # Before it builds, it checks that the working tree is what a release is made from (see below), runs the tests, and
 # runs the crate check (cargo deny) when that is installed. The build uses exactly the crate versions in Cargo.lock.
@@ -71,12 +72,13 @@ if ($LASTEXITCODE -ne 0 -or -not $?) { throw 'third-party licence list failed' }
 
 # The files that go next to the exe. They are added here, in a copy of Packager.toml made only for this build,
 # because cargo-packager's `resources` setting is shared by every format and would put them into the Linux packages.
-$lines = Get-Content Packager.toml
+$lines = Get-Content Packager.toml -Encoding UTF8
 $first = ($lines | Select-String -Pattern '^\[' | Select-Object -First 1).LineNumber - 1
 $resources = 'resources = ["LICENSE", "THIRD-PARTY-LICENSES.txt", "README.md"]'
 $config = Join-Path (Get-Location) 'packager-windows.toml'
 try {
-    Set-Content -Path $config -Encoding utf8NoBOM -Value (@($lines[0..($first - 1)]) + $resources + @($lines[$first..($lines.Count - 1)]))
+    # Written this way because Windows PowerShell 5.1 has no UTF-8 without a byte order mark in Set-Content.
+    [IO.File]::WriteAllLines($config, [string[]](@($lines[0..($first - 1)]) + $resources + @($lines[$first..($lines.Count - 1)])))
     cargo packager --config $config --formats nsis,wix
     if ($LASTEXITCODE -ne 0) { throw 'cargo-packager failed' }
 } finally {

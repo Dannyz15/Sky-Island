@@ -33,11 +33,14 @@ pub(crate) struct Slides {
     pub(crate) cal_v: f64,
     /// The way the new month (or week) comes from.
     pub(crate) cal_dir: f32,
+    /// How far the light has run along the stars and rings since the view came in, and how fast it does.
+    pub(crate) lit_t: f64,
+    pub(crate) lit_v: f64,
 }
 
 impl Default for Slides {
     fn default() -> Self {
-        Self { list_t: 1.0, list_v: 0.0, list_dir: 1.0, list_sig: (View::Player, 0, 0, 0), cal_t: 1.0, cal_v: 0.0, cal_dir: 1.0 }
+        Self { list_t: 1.0, list_v: 0.0, list_dir: 1.0, list_sig: (View::Player, 0, 0, 0), cal_t: 1.0, cal_v: 0.0, cal_dir: 1.0, lit_t: 1.0, lit_v: 0.0 }
     }
 }
 
@@ -117,11 +120,13 @@ pub(crate) struct Visibility {
     pub(crate) hidden: bool,
     /// With Show on All screens: the number of the screen the notch last followed the mouse to (none until it has).
     pub(crate) follow: Option<u32>,
+    /// Where the window goes with the picture that is drawn next (pixels: left, top, width, height).
+    pub(crate) next_place: Option<(i32, i32, i32, i32)>,
 }
 
 impl Default for Visibility {
     fn default() -> Self {
-        Self { presence: Presence::Active, fullscreen: presence::Fullscreen::No, monitor_area: None, hidden: false, follow: None }
+        Self { presence: Presence::Active, fullscreen: presence::Fullscreen::No, monitor_area: None, hidden: false, follow: None, next_place: None }
     }
 }
 
@@ -158,7 +163,13 @@ impl App {
             return (self.wayland_size.0 > 0 && self.wayland_size.1 > 0).then_some(self.wayland_size);
         }
         let s = self.window.as_ref()?.inner_size();
-        Some((s.width, s.height))
+        Some(self.vis.next_place.map_or((s.width, s.height), |(_, _, w, h)| (w as u32, h as u32)))
+    }
+
+    /// The left and top of the window in pixels, as it is when the picture drawn now is shown.
+    pub(crate) fn window_origin(&self) -> (i32, i32) {
+        let now = || self.window.as_ref().and_then(|w| w.outer_position().ok()).map_or((0, 0), |p| (p.x, p.y));
+        self.vis.next_place.map_or_else(now, |(x, y, _, _)| (x, y))
     }
 
     pub(crate) fn focus_notch(&mut self) {
@@ -217,6 +228,8 @@ impl App {
             || self.switch.t < 1.0
             || self.slides.list_t < 1.0
             || self.slides.cal_t < 1.0
+            || self.slides.lit_t < 1.0
+            || self.spark.is_some()
             || self.art.track_t < 1.0
             || self.art.shown.iter().zip(self.art.tint).any(|(a, b)| (a - b as f32).abs() > 0.5)
             || self.tab_target().is_some_and(|t| (t - self.tab_bar.pos).abs() > f32::EPSILON)
@@ -390,7 +403,7 @@ impl App {
         // the goal, so the notch does not shake as it settles.
         let target = self.target();
         // Every look moves like the notch apps on a Mac: a soft, unhurried spring.
-        let omega = if target > 0.5 { 15.0 } else { 17.0 };
+        let omega = if target > 0.5 { 15.0 } else { 18.0 };
         spring(&mut self.spring.progress, &mut self.spring.progress_v, target, dt, omega * speed, 1.0);
         // The grow under the mouse before it opens, and going back as it opens, without a wobble either.
         let peek_goal = self.peek_target();
@@ -399,14 +412,15 @@ impl App {
         let tuck_goal = self.tuck_target();
         spring(&mut self.spring.tuck_t, &mut self.spring.tuck_v, tuck_goal, dt, 22.0 * speed, 1.0);
 
-        spring(&mut self.switch.t, &mut self.switch.v, 1.0, dt, 24.0 * speed, 1.0);
+        spring(&mut self.switch.t, &mut self.switch.v, 1.0, dt, 19.0 * speed, 1.0);
         if self.switch.t >= 1.0 {
             self.switch.prev = None;
+            self.switch.kept.replace(None);
         }
 
         if let Some(target) = self.tab_target() {
             let (mut x, mut v) = (self.tab_bar.pos as f64, self.tab_bar.vel as f64);
-            let (omega, zeta) = tune(28.0, 0.7);
+            let (omega, zeta) = tune(24.0, 0.72);
             spring(&mut x, &mut v, target as f64, dt, omega, zeta);
             self.tab_bar.pos = x as f32;
             self.tab_bar.vel = v as f32;
@@ -433,9 +447,14 @@ impl App {
             }
             self.slides.list_sig = sig;
         }
-        spring(&mut self.slides.list_t, &mut self.slides.list_v, 1.0, dt, 17.0 * speed, if bounce { 0.9 } else { 1.0 });
+        spring(&mut self.slides.list_t, &mut self.slides.list_v, 1.0, dt, 15.0 * speed, 1.0);
+        spring(&mut self.slides.lit_t, &mut self.slides.lit_v, 1.0, dt, 8.5 * speed, 1.0);
+        if self.slides.lit_t > 0.998 {
+            (self.slides.lit_t, self.slides.lit_v) = (1.0, 0.0);
+        }
+        self.step_spark(dt, speed);
         spring(&mut self.slides.cal_t, &mut self.slides.cal_v, 1.0, dt, 15.0 * speed, if bounce { 0.82 } else { 1.0 });
-        spring(&mut self.art.track_t, &mut self.art.track_v, 1.0, dt, 14.0 * speed, 1.0);
+        spring(&mut self.art.track_t, &mut self.art.track_v, 1.0, dt, 10.0 * speed, 1.0);
         let k = (1.0 - (-dt * 9.0 * speed).exp()) as f32;
         for (shown, goal) in self.art.shown.iter_mut().zip(self.art.tint) {
             *shown += (goal as f32 - *shown) * k;
@@ -494,9 +513,10 @@ impl App {
         let peek = self.spring.peek_t;
         let base = (lerp(closed.0, OVERLAY.0, ov) + PEEK.0 * peek, lerp(closed.1, OVERLAY.1, ov) + PEEK.1 * peek);
         // Opening the lyrics widens the notch evenly on both sides, so it stays centred on the screen.
-        let t = self.spring.progress.max(0.0);
-        let w = lerp(base.0, full_w, t);
-        let h = lerp(base.1, full_h, t);
+        // It draws out sideways a little ahead of coming down.
+        let (tw, th) = unfold(self.spring.progress);
+        let w = lerp(base.0, full_w, tw);
+        let h = lerp(base.1, full_h, th);
         // The Size setting scales the window itself; everything in it is drawn at the same scale. The floating pill
         // has a gap above it, inside the window.
         let gap = crate::glass::gap(self.settings.look);
@@ -590,27 +610,20 @@ impl App {
             // along the top of the screen keeps it below, instead of covering the middle of the bar.
             let top = mpos.y as f64 + top_inset(&monitor) as f64;
             let y = (top - self.spring.tuck_t.clamp(0.0, 1.0) * (h + gap - TUCK_STRIP) * scale).round() as i32;
-            self.move_window(&window, (x, y, pw, ph));
+            // On Windows the window moves when its picture is ready (see `App::draw`). A place that no picture was drawn
+            // for (nothing is drawn while the window is hidden) is taken up here.
+            let place = (x, y, pw.max(1), ph);
+            if cfg!(windows) && !self.vis.hidden {
+                if let Some(missed) = self.vis.next_place.replace(place) {
+                    move_window(&window, self.native_handle(), missed);
+                }
+            } else {
+                self.vis.next_place = None;
+                move_window(&window, self.native_handle(), place);
+            }
             self.ask_backdrop((x as f64, y as f64, pw as f64, (h + gap) * scale), (mpos.x, mpos.y, msize.width as i32, msize.height as i32), scale, full_h, wide);
         }
         window.request_redraw();
-    }
-
-    /// Move and resize the window in one step (pixels: left, top, width, height). Done apart, Windows can show a frame
-    /// with the new size at the old place, where the notch has grown to one side only, so it shakes while it grows.
-    fn move_window(&self, window: &Window, (x, y, w, h): (i32, i32, i32, i32)) {
-        #[cfg(windows)]
-        {
-            use windows::Win32::Foundation::HWND;
-            use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos};
-            if let Some(hwnd) = self.native_handle() {
-                // SAFETY: the handle is this app's own live window.
-                let _ = unsafe { SetWindowPos(HWND(hwnd as *mut _), None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER) };
-                return;
-            }
-        }
-        let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(w as u32, h as u32));
-        window.set_outer_position(PhysicalPosition::new(x, y));
     }
 
     /// How far a drop hangs below the closed glass notch, in logical pixels: while a notice makes it swell or shrink
@@ -754,7 +767,7 @@ impl App {
             let h = self.wayland_size.1;
             return if h > 0 { h as f32 / s - gap - below } else { EXPANDED.1 as f32 };
         }
-        self.window.as_ref().map_or(EXPANDED.1 as f32, |w| w.inner_size().height as f32 / s - gap - below)
+        self.notch_pixel_size().map_or(EXPANDED.1 as f32, |(_, h)| h as f32 / s - gap - below)
     }
 
     /// How long the mouse rests on the notch before it opens, and how long it is away before it closes.
@@ -842,12 +855,31 @@ impl App {
             #[cfg(target_os = "linux")]
             if let Some(wl) = &self.wayland {
                 wl.set_visible(!hide);
-                if !hide {
-                    self.request_redraw();
-                }
+            }
+            // Its picture is put on again when it comes back.
+            if !hide {
+                self.request_redraw();
             }
         }
     }
+}
+
+/// Move and resize the window (its native handle is `hwnd`) in one step (pixels: left, top, width, height). Done apart, Windows
+/// can show a frame with the new size at the old place, where the notch has grown to one side only, so it shakes while it
+/// grows. Nothing is repainted for it: the picture for the new place is put on right after.
+pub(crate) fn move_window(window: &Window, hwnd: Option<isize>, (x, y, w, h): (i32, i32, i32, i32)) {
+    #[cfg(windows)]
+    if let Some(hwnd) = hwnd {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOREDRAW, SWP_NOZORDER, SetWindowPos};
+        // SAFETY: the handle is this app's own live window.
+        let _ = unsafe { SetWindowPos(HWND(hwnd as *mut _), None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOREDRAW) };
+        return;
+    }
+    #[cfg(not(windows))]
+    let _ = hwnd;
+    let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(w as u32, h as u32));
+    window.set_outer_position(PhysicalPosition::new(x, y));
 }
 
 /// The number Windows gives a screen, from the device name winit reports (`\\.\DISPLAY2` is 2).

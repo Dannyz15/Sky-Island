@@ -37,10 +37,6 @@ pub(crate) struct StatsBackdrops {
 /// A picture with what it was drawn for: its size, whether the look was Light, and a number for what else it depends on.
 type Backdrop = ((u32, u32, bool, u32), Pixmap);
 
-/// The slots: the gauge cards first, then the graph and the network card.
-const SLOT_GRAPH: usize = 5;
-const SLOT_NETWORK: usize = 6;
-
 /// Where the content sits across the notch.
 const MARGIN: f32 = 18.0;
 const WIDTH: f32 = 384.0;
@@ -49,8 +45,6 @@ const TOP: f32 = 38.0;
 const GAP: f32 = 8.0;
 /// The gauge cards.
 const CARD_H: f32 = 110.0;
-const CARD_R: f32 = 14.0;
-const RING_W: f32 = 6.5;
 /// The graph and the network card, side by side.
 const MID_H: f32 = 98.0;
 const GRAPH_W: f32 = 236.0;
@@ -64,32 +58,21 @@ const GLIDE: Duration = Duration::from_millis(350);
 const FRAME: Duration = Duration::from_millis(66);
 
 /// The colours of the two lines of the graph, and of the two directions of the network.
-const CPU_LINE: [u8; 3] = [255, 110, 150];
-const GPU_LINE: [u8; 3] = [96, 172, 255];
-const DOWN: [u8; 3] = [64, 214, 190];
-const UP: [u8; 3] = [255, 190, 90];
+const CPU_LINE: [u8; 3] = constellation::LIGHT;
+const GPU_LINE: [u8; 3] = constellation::EMBER;
+const DOWN: [u8; 3] = constellation::LIGHT;
+const UP: [u8; 3] = constellation::EMBER;
 
-/// Green while there is plenty of room, through amber, to red when it is nearly full.
+/// The light of the ring while there is plenty of room, through orange, to red when it is nearly full.
 fn load_color(frac: f32, a: u8) -> [u8; 4] {
-    let (green, amber, red) = ([80, 200, 120, a], [255, 190, 60, a], [255, 90, 80, a]);
+    let (light, amber, red) = (constellation::tone(constellation::LIGHT, a as f32 / 255.0), [255, 176, 84, a], [255, 90, 80, a]);
     if frac < 0.6 {
-        green
+        light
     } else if frac < 0.85 {
-        gfx::mix(green, amber, (frac - 0.6) / 0.25)
+        gfx::mix(light, amber, (frac - 0.6) / 0.25)
     } else {
         gfx::mix(amber, red, ((frac - 0.85) / 0.15).clamp(0.0, 1.0))
     }
-}
-
-/// The look of a card, drawn on a picture of its own size: a soft white wash that is a little stronger at the top, a
-/// hairline border and a brighter hairline just inside the top edge, like the edge of a pane of glass.
-fn glass(picture: &mut Pixmap, w: f32, h: f32, s: f32) {
-    gfx::gradient_rounded(picture, 0.0, 0.0, w, h, CARD_R * s, [255, 255, 255, 17], [255, 255, 255, 6], false);
-    gfx::stroke_rounded(picture, 0.5 * s, 0.5 * s, w - s, h - s, CARD_R * s, s, [255, 255, 255, 18]);
-    // The highlight along the top, fading out toward the corners.
-    let half = (w - 2.0 * CARD_R * s) / 2.0;
-    gfx::gradient_rounded(picture, CARD_R * s, s, half, s, 0.5 * s, [255, 255, 255, 0], [255, 255, 255, 34], true);
-    gfx::gradient_rounded(picture, CARD_R * s + half, s, half, s, 0.5 * s, [255, 255, 255, 34], [255, 255, 255, 0], true);
 }
 
 /// A number gliding from `from` to `to`, `t` of the way (0.0 to 1.0), slowing as it arrives. With no number before it
@@ -334,21 +317,11 @@ impl App {
         let (cx, cy) = (px + card.2 / 2.0 * s, py + (12.0 + ring) * s);
         self.blit_backdrop(pm, slot, (px as i32, py as i32), size, bucket, alpha, |picture| {
             let still = load_color(bucket as f32 / 20.0, 255);
-            glass(picture, card.2 * s, card.3 * s, s);
             let (rx, ry) = (card.2 / 2.0 * s, (12.0 + ring) * s);
-            gfx::glow(picture, rx, ry, (ring + 16.0) * s, [still[0], still[1], still[2], (20.0 + 34.0 * bucket as f32 / 20.0) as u8], None);
-            stroke_arc(picture, rx, ry, ring * s, RING_W * s, 1.0, [255, 255, 255, 22]);
+            gfx::glow(picture, rx, ry, (ring + 18.0) * s, [still[0], still[1], still[2], (16.0 + 40.0 * bucket as f32 / 20.0) as u8], None);
         });
-        if frac.is_some() {
-            gfx::stroke_arc_gradient(pm, cx, cy, ring * s, RING_W * s, shown, gfx::mix(col, white, 0.5), col);
-            // A bright head at the end of the arc.
-            if shown > 0.03 && shown < 0.995 {
-                let ang = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * shown;
-                let (hx, hy) = (cx + ring * s * ang.cos(), cy + ring * s * ang.sin());
-                gfx::glow(pm, hx, hy, 9.0 * s, [col[0], col[1], col[2], (alpha * 90.0) as u8], None);
-                fill_circle(pm, hx, hy, RING_W * 0.34 * s, [255, 255, 255, a]);
-            }
-        }
+        let gauge = constellation::Ring { cx, cy, r: ring * s, width: 3.4 * s };
+        constellation::draw_ring_in(pm, gauge, if frac.is_some() { shown * self.lit() } else { 0.0 }, 0.7, 2.8 * s, alpha, [col[0], col[1], col[2]]);
         draw_text_centered(pm, heading, figure, cx, cy + 6.5 * s, (if ring >= 30.0 { 19.0 } else { 17.0 }) * s, white, (ring * 2.0 - 8.0) * s);
         let (mid, w) = (cx, (card.2 - 10.0) * s);
         draw_text_centered(pm, heading, label, mid, (card.1 + 12.0 + ring * 2.0 + 20.0) * s, 11.0 * s, white, w);
@@ -362,9 +335,6 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let grey = [165, 165, 175, a];
         let (x, y, w, h) = area;
-        self.blit_backdrop(pm, SLOT_GRAPH, ((x * s).round() as i32, (y * s).round() as i32), ((w * s).ceil() as u32, (h * s).ceil() as u32), 0, alpha, |picture| {
-            glass(picture, w * s, h * s, s);
-        });
         draw_text(pm, heading, "Last minute", (x + 12.0) * s, (y + 19.0) * s, 11.0 * s, [255, 255, 255, a], 100.0 * s);
 
         // The key to the two lines, on the right.
@@ -425,10 +395,7 @@ impl App {
         let heading = self.heading_font().unwrap_or(font);
         let a = (alpha * 255.0) as u8;
         let grey = [165, 165, 175, a];
-        let (x, y, w, h) = area;
-        self.blit_backdrop(pm, SLOT_NETWORK, ((x * s).round() as i32, (y * s).round() as i32), ((w * s).ceil() as u32, (h * s).ceil() as u32), 0, alpha, |picture| {
-            glass(picture, w * s, h * s, s);
-        });
+        let (x, y, w, _) = area;
         draw_text(pm, heading, "Network", (x + 12.0) * s, (y + 19.0) * s, 11.0 * s, [255, 255, 255, a], 100.0 * s);
 
         let speeds = self.stats.data.last.network.map(|(d, u)| (stats::speed(d), stats::speed(u)));
@@ -536,10 +503,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_colour_goes_from_green_to_red_as_things_fill_up() {
+    fn the_colour_goes_from_light_to_red_as_things_fill_up() {
         let (low, mid, high) = (load_color(0.1, 255), load_color(0.7, 255), load_color(1.0, 255));
-        assert!(low[1] > low[0] && high[0] > high[1], "green when empty, red when full");
-        assert!(mid[0] > low[0] && mid[1] > high[1], "amber in between");
+        assert_eq!(low[..3], constellation::LIGHT, "the light of the ring when empty");
+        assert!(high[0] > 2 * high[1], "red when full");
+        assert!(mid[1] < low[1] && mid[1] > high[1], "orange in between");
     }
 
     #[test]

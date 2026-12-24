@@ -43,14 +43,14 @@ pub(super) fn seg_weights(seg: Seg) -> &'static [f32] {
 
 pub(super) fn seg_width(seg: Seg) -> f32 {
     match seg {
-        Seg::Theme => 260.0,
+        Seg::Theme => 300.0,
         Seg::Look => 200.0,
-        Seg::Glass => 260.0,
-        Seg::Motion => 240.0,
+        Seg::Glass => 300.0,
+        Seg::Motion => 300.0,
         Seg::Size => 300.0,
         Seg::Open | Seg::CalView => 170.0,
         Seg::WeekStart => 190.0,
-        Seg::ClipKeep => 270.0,
+        Seg::ClipKeep => 300.0,
         Seg::Units => 130.0,
         Seg::Asr => 190.0,
     }
@@ -127,7 +127,6 @@ impl App {
             Toggle::IdleEyes => self.settings.idle_eyes,
             Toggle::Minimal => self.settings.minimal,
             Toggle::ClosedMusic => self.settings.closed_music,
-            Toggle::ClosedBars => self.settings.closed_bars,
             Toggle::ClosedSpin => self.settings.closed_spin,
             Toggle::ClosedEdge => self.settings.closed_edge,
             Toggle::ClosedSound => self.settings.closed_sound,
@@ -185,7 +184,6 @@ impl App {
             Toggle::IdleEyes => self.settings.idle_eyes = !self.settings.idle_eyes,
             Toggle::Minimal => self.settings.minimal = !self.settings.minimal,
             Toggle::ClosedMusic => self.settings.closed_music = !self.settings.closed_music,
-            Toggle::ClosedBars => self.settings.closed_bars = !self.settings.closed_bars,
             Toggle::ClosedSpin => self.settings.closed_spin = !self.settings.closed_spin,
             Toggle::ClosedEdge => self.settings.closed_edge = !self.settings.closed_edge,
             Toggle::ClosedSound => self.settings.closed_sound = !self.settings.closed_sound,

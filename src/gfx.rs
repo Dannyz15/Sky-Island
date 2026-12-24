@@ -47,11 +47,6 @@ pub fn gradient_rounded(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32,
     pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
 }
 
-/// Fill a circle with a top-to-bottom gradient.
-pub fn gradient_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, from: [u8; 4], to: [u8; 4]) {
-    gradient_rounded(pm, cx - r, cy - r, r * 2.0, r * 2.0, r, from, to, false);
-}
-
 /// Outline a rounded rectangle.
 pub fn stroke_rounded(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: [u8; 4]) {
     let Some(path) = rounded_path(x, y, w, h, r) else { return };
@@ -98,35 +93,6 @@ pub fn glass_piece(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, k: f
     glass_rim(pm, x, y, w, h, r, 1.0 * s, k);
 }
 
-/// Stroke a clockwise arc from 12 o'clock covering `frac` of a circle, shaded from `top` at the top
-/// of the circle to `bottom` at its foot.
-pub fn stroke_arc_gradient(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, width: f32, frac: f32, top: [u8; 4], bottom: [u8; 4]) {
-    if frac < 0.002 {
-        return;
-    }
-    let steps = ((frac * 120.0).ceil() as usize).max(2);
-    let start = -std::f32::consts::FRAC_PI_2;
-    let mut pb = PathBuilder::new();
-    for i in 0..=steps {
-        let ang = start + std::f32::consts::TAU * frac * i as f32 / steps as f32;
-        let (x, y) = (cx + r * ang.cos(), cy + r * ang.sin());
-        if i == 0 {
-            pb.move_to(x, y);
-        } else {
-            pb.line_to(x, y);
-        }
-    }
-    let Some(path) = pb.finish() else { return };
-    let stops = vec![GradientStop::new(0.0, color(top)), GradientStop::new(1.0, color(bottom))];
-    let Some(shader) = LinearGradient::new(Point::from_xy(cx, cy - r), Point::from_xy(cx, cy + r), stops, SpreadMode::Pad, Transform::identity()) else {
-        return;
-    };
-    let paint = Paint { shader, anti_alias: true, ..Default::default() };
-    let cap = if frac >= 0.999 { tiny_skia::LineCap::Butt } else { tiny_skia::LineCap::Round };
-    let stroke = Stroke { width, line_cap: cap, ..Default::default() };
-    pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-}
-
 /// A soft round glow that fades from `c` at the centre to nothing at `radius`. With a mask it is
 /// clipped to the mask's shape.
 pub fn glow(pm: &mut Pixmap, cx: f32, cy: f32, radius: f32, c: [u8; 4], mask: Option<&Mask>) {
@@ -141,31 +107,8 @@ pub fn glow(pm: &mut Pixmap, cx: f32, cy: f32, radius: f32, c: [u8; 4], mask: Op
     }
 }
 
-/// How strong `glow` (of this alpha) is at each pixel of a `w` x `h` picture, kept as a mask. The same glow in
-/// another colour is then `fill_through` the mask: 1.3 ms instead of 3.4 ms for a window-sized glow, the same picture.
-pub fn glow_mask(w: u32, h: u32, cx: f32, cy: f32, radius: f32, alpha: u8) -> Option<Mask> {
-    let mut shape = Pixmap::new(w, h)?;
-    glow(&mut shape, cx, cy, radius, [255, 255, 255, alpha], None);
-    Some(Mask::from_pixmap(shape.as_ref(), tiny_skia::MaskType::Alpha))
-}
-
-/// The whole picture in colour `c`, as much of it as `mask` (the same size) lets through.
-pub fn fill_through(pm: &mut Pixmap, c: [u8; 3], mask: &Mask) {
-    let mut paint = Paint::default();
-    paint.set_color(color([c[0], c[1], c[2], 255]));
-    paint.anti_alias = true;
-    if let Some(rect) = Rect::from_xywh(0.0, 0.0, pm.width() as f32, pm.height() as f32) {
-        pm.fill_rect(rect, &paint, Transform::identity(), Some(mask));
-    }
-}
-
-/// A soft shadow below a rounded rectangle, built from a few growing translucent layers.
-pub fn soft_shadow(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, spread: f32, strength: u8) {
-    shadow_layers(pm, x, y, w, h, r, spread, strength, tiny_skia::BlendMode::SourceOver, false);
-}
-
-/// The same shadow, drawn behind a solid shape that fills the rectangle (so it shows only outside it). The part under the
-/// shape is left out: it would be covered anyway, and for a big notch it is most of the cost of the shadow.
+/// A soft shadow behind a solid shape that fills the rectangle, built from a few growing translucent layers. It shows only
+/// outside the shape: the part under it would be covered anyway, and for a big notch it is most of the cost of the shadow.
 pub fn soft_shadow_behind(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, spread: f32, strength: u8) {
     shadow_layers(pm, x, y, w, h, r, spread, strength, tiny_skia::BlendMode::DestinationOver, true);
 }
@@ -301,11 +244,56 @@ pub fn blit_over(dst: &mut Pixmap, src: &Pixmap, dx: i32, dy: i32) {
     }
 }
 
+/// Lay `src` over `dst` at `opacity` (0 to 1), moved by `dx` pixels, which may be a part of a pixel, and `dy` whole ones.
+/// Only the rows `rows` of `dst` are touched, and `inset` gives how far from its left and right edge each of them starts
+/// and ends. Several times quicker than `draw_pixmap`, which rounds a pure move to whole pixels: the views of the
+/// notch slide past each other with this, and on a 144 Hz screen a whole frame has under 7 ms.
+pub fn slide_over(dst: &mut Pixmap, src: &Pixmap, (dx, dy): (f32, i32), opacity: f32, rows: std::ops::Range<i32>, inset: impl Fn(i32) -> i32) {
+    let (dw, dh, sw, sh) = (dst.width() as i32, dst.height() as i32, src.width() as i32, src.height() as i32);
+    let op = (opacity.clamp(0.0, 1.0) * 256.0).round() as u32;
+    if op == 0 {
+        return;
+    }
+    // Pixel x of `dst` is made of the pixels x - left - 1 and x - left of `src`, `part` (of 256) of it of the first.
+    let (left, part) = (dx.floor() as i32, ((dx - dx.floor()) * 256.0) as u32);
+    let (from, to) = (src.data(), dst.data_mut());
+    for y in rows.start.max(dy).max(0)..rows.end.min(dy + sh).min(dh) {
+        let edge = inset(y).max(0);
+        // The outermost column of `src` is left out, so that there is always a pixel on both sides.
+        let (x0, x1) = ((left + 1).max(edge), (left + sw).min(dw - edge));
+        if x0 >= x1 {
+            continue;
+        }
+        let n = (x1 - x0) as usize;
+        let row = &from[(((y - dy) * sw + (x0 - left - 1)) as usize) * 4..][..(n + 1) * 4];
+        let (row, _) = row.as_chunks::<4>();
+        let (out, _) = to[((y * dw + x0) as usize) * 4..][..n * 4].as_chunks_mut::<4>();
+        for (d, pair) in out.iter_mut().zip(row.windows(2)) {
+            let (a, b) = (pair[0], pair[1]);
+            if a[3] == 0 && b[3] == 0 {
+                continue;
+            }
+            let at = |c: usize| (u32::from(a[c]) * part + u32::from(b[c]) * (256 - part)) * op;
+            let keep = 256 - ((at(3) + (1 << 15)) >> 16) * 257 / 256;
+            for (c, d) in d.iter_mut().enumerate() {
+                *d = ((at(c) + ((u32::from(*d) * keep) << 8) + (1 << 15)) >> 16).min(255) as u8;
+            }
+        }
+    }
+}
+
 /// `layer` laid over `dst` (both the same size, premultiplied pixels) at `opacity`, 0 to 1, moved `dx` pixels to
 /// the right, and only from column `from_x` on. The same picture as `draw_pixmap` with a pure move, much faster,
 /// because clear pixels are skipped and nothing is sampled: the settings window fades a page in with this, one
 /// frame in 7 ms on a 144 Hz screen.
+#[cfg(test)]
 pub fn blend_layer(dst: &mut Pixmap, layer: &Pixmap, dx: i32, opacity: f32, from_x: usize) {
+    let rows = 0..dst.height() as usize;
+    blend_rows(dst, layer, dx, opacity, from_x, rows);
+}
+
+/// The same for some of the rows of pixels only, so the parts of a page can come in one after the other.
+pub fn blend_rows(dst: &mut Pixmap, layer: &Pixmap, dx: i32, opacity: f32, from_x: usize, rows: std::ops::Range<usize>) {
     let (w, h) = (dst.width() as usize, dst.height() as usize);
     if (layer.width() as usize, layer.height() as usize) != (w, h) {
         return;
@@ -318,7 +306,7 @@ pub fn blend_layer(dst: &mut Pixmap, layer: &Pixmap, dx: i32, opacity: f32, from
         return;
     }
     let (src_data, dst_data) = (layer.data(), dst.data_mut());
-    for y in 0..h {
+    for y in rows.start..rows.end.min(h) {
         let row = y * w * 4;
         let (from, to) = (row + start * 4, row + end * 4);
         let src_from = (row as i64 + (start as i64 - dx as i64) * 4) as usize;
@@ -534,6 +522,40 @@ mod tests {
     }
 
     #[test]
+    fn a_view_that_slides_by_hand_matches_the_library() {
+        let (w, h) = (90, 40);
+        let mut layer = Pixmap::new(w, h).unwrap();
+        gradient_rounded(&mut layer, 20.0, 5.0, 60.0, 30.0, 8.0, [255, 120, 40, 200], [40, 90, 255, 90], false);
+        fill_circle_for_test(&mut layer);
+        let mut back = Pixmap::new(w, h).unwrap();
+        gradient_rounded(&mut back, 0.0, 0.0, w as f32, h as f32, 0.0, [13, 13, 18, 255], [90, 90, 110, 255], false);
+        for (dx, dy, opacity) in [(0.0, 0, 1.0), (7.0, -3, 0.5), (-11.0, 0, 0.23), (3.0, 4, 0.97)] {
+            let (mut a, mut b) = (back.clone(), back.clone());
+            let paint = tiny_skia::PixmapPaint { opacity, ..Default::default() };
+            a.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::from_translate(dx, dy as f32), None);
+            slide_over(&mut b, &layer, (dx, dy), opacity, 0..h as i32, |_| 0);
+            let worst = a.data().iter().zip(b.data()).map(|(x, y)| (*x as i32 - *y as i32).abs()).max().unwrap();
+            assert!(worst <= 3, "dx {dx} opacity {opacity}: differs by {worst}");
+        }
+        // Part of a pixel between two whole ones is that part of the way between their pictures. (The library rounds a pure
+        // move to whole pixels, which shows as small steps when something slows down.)
+        let at = |dx: f32| {
+            let mut pm = Pixmap::new(w, h).unwrap();
+            slide_over(&mut pm, &layer, (dx, 0), 1.0, 0..h as i32, |_| 0);
+            pm
+        };
+        let (a, b, between) = (at(4.0), at(5.0), at(4.25));
+        for ((a, b), m) in a.data().iter().zip(b.data()).zip(between.data()) {
+            assert!((*a as f32 * 0.75 + *b as f32 * 0.25 - *m as f32).abs() <= 2.0);
+        }
+        // Rows and columns that are left out stay as they were.
+        let mut c = back.clone();
+        slide_over(&mut c, &layer, (0.0, 0), 1.0, 10..20, |_| 30);
+        assert_eq!(c.data()[..10 * w as usize * 4], back.data()[..10 * w as usize * 4]);
+        assert_eq!(c.data()[15 * w as usize * 4..][..30 * 4], back.data()[15 * w as usize * 4..][..30 * 4]);
+    }
+
+    #[test]
     fn a_layer_blended_by_hand_matches_the_library_blend() {
         // A layer with clear parts, soft edges and solid parts, over a background that is not flat.
         let (w, h) = (90, 40);
@@ -562,18 +584,5 @@ mod tests {
         paint.anti_alias = true;
         let path = PathBuilder::from_circle(30.0, 20.0, 9.0).unwrap();
         pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
-    }
-
-    #[test]
-    fn a_glow_through_its_mask_is_the_same_picture_as_the_glow() {
-        let (w, h) = (300u32, 240u32);
-        let mask = glow_mask(w, h, 276.0, 10.0, 165.0, 20).unwrap();
-        for tint in [[96u8, 110, 255], [255, 176, 64], [142, 148, 168]] {
-            let (mut a, mut b) = (Pixmap::new(w, h).unwrap(), Pixmap::new(w, h).unwrap());
-            glow(&mut a, 276.0, 10.0, 165.0, [tint[0], tint[1], tint[2], 20], None);
-            fill_through(&mut b, tint, &mask);
-            let worst = a.data().iter().zip(b.data()).map(|(x, y)| (*x as i32 - *y as i32).abs()).max().unwrap();
-            assert!(worst <= 1, "{tint:?} differs by {worst}");
-        }
     }
 }

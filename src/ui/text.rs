@@ -71,6 +71,17 @@ pub(crate) fn load_bold_font() -> Option<Font> {
     None
 }
 
+/// Draw a big title in the elegant letters a little bolder than they are: their thin strokes fade on a dark notch.
+pub(crate) fn draw_title(pm: &mut Pixmap, font: &Font, text: &str, x: f32, y: f32, px: f32, rgba: [u8; 4], max_w: f32) {
+    draw_text(pm, font, text, x, y, px, rgba, max_w);
+    draw_text(pm, font, text, x + (px * 0.014).max(0.5), y, px, rgba, max_w);
+}
+
+/// The letters of big titles: Italiana by Santiago Orozco, under the SIL Open Font License.
+pub(crate) fn load_display_font() -> Option<Font> {
+    Font::from_bytes(include_bytes!("../../assets/fonts/Italiana-Regular.ttf").as_slice(), FontSettings::default()).ok()
+}
+
 /// A character's measurements and its picture.
 type Picture = std::rc::Rc<(fontdue::Metrics, Vec<u8>)>;
 

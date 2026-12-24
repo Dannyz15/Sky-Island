@@ -5,15 +5,13 @@ use crate::*;
 // Clipboard view, in logical pixels.
 const CLIP_CLEAR: (f32, f32, f32, f32) = (324.0, 34.0, 72.0, 22.0);
 
-const CLIP_ROWS_Y: f32 = 64.0;
+pub(crate) const CLIP_ROWS_Y: f32 = 64.0;
 
-const CLIP_ROW_H: f32 = 32.0;
+pub(crate) const CLIP_ROW_H: f32 = 32.0;
 
 /// The pin on a row (text rows only) and the cross that removes it.
 const PIN_X: f32 = 354.0;
 const REMOVE_X: f32 = 372.0;
-
-pub(crate) const CLIP_TEAL: [u8; 3] = [70, 200, 210];
 
 /// How long the "Copied" / "Cleared" message stays in the clipboard header.
 const FLASH: Duration = Duration::from_millis(1400);
@@ -40,14 +38,14 @@ impl App {
         let heading = self.heading_font().unwrap_or(font);
         let a = (alpha * 255.0) as u8;
         let (white, grey) = ([255, 255, 255, a], [165, 165, 175, a]);
-        let rgb = CLIP_TEAL;
-        let teal = [rgb[0], rgb[1], rgb[2], a];
+        let rgb = constellation::LIGHT;
+        let light = [rgb[0], rgb[1], rgb[2], a];
         let width = EXPANDED.0 as f32 * s;
 
         // Header: what the list holds, or a short message after copying or clearing.
         let count = self.clip.history.items.len();
         let (title, color) = match self.clip.flash {
-            Some((msg, _)) => (msg.to_string(), teal),
+            Some((msg, _)) => (msg.to_string(), constellation::ink(alpha)),
             None if !self.settings.clipboard => ("Clipboard history is off".to_string(), grey),
             None => {
                 let pinned = self.clip.history.pinned_count();
@@ -70,7 +68,7 @@ impl App {
                 ("Clipboard history is off", "Turn it on in Settings")
             };
             gfx::glow(pm, width / 2.0, 100.0 * s, 70.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 34.0) as u8], None);
-            draw_tab_icon(pm, View::Clipboard, width / 2.0, 92.0 * s, s * 2.4, teal);
+            draw_tab_icon(pm, View::Clipboard, width / 2.0, 92.0 * s, s * 2.4, light);
             draw_text_centered(pm, heading, title, width / 2.0, 128.0 * s, 15.0 * s, white, width - 80.0 * s);
             draw_text_centered(pm, font, hint, width / 2.0, 147.0 * s, 11.0 * s, grey, width - 80.0 * s);
             return;
@@ -83,9 +81,9 @@ impl App {
                 let rect = (24.0, y + 1.0, 372.0, CLIP_ROW_H - 2.0);
                 let hot = self.hot_t(rect, s);
                 draw_card(pm, rect, 8.0, s, alpha, hot, rgb);
-                // A teal tab on the left edge marks the row under the mouse.
+                // A tab of light on the left edge marks the row under the mouse.
                 if hot > 0.01 {
-                    let tab = [teal[0], teal[1], teal[2], (teal[3] as f32 * hot) as u8];
+                    let tab = [light[0], light[1], light[2], (light[3] as f32 * hot) as u8];
                     gfx::gradient_rounded(pm, 24.0 * s, (y + 8.0) * s, 3.0 * s, (CLIP_ROW_H - 16.0) * s, 1.5 * s, tab, [rgb[0], rgb[1], rgb[2], 0], false);
                 }
                 match &self.clip.history.items[i] {
@@ -118,7 +116,7 @@ impl App {
                     let over_pin = self.hot_t((PIN_X - 12.0, y, 24.0, CLIP_ROW_H), s);
                     let strength = if pinned { 1.0 } else { hot * (0.35 + 0.65 * over_pin) };
                     if strength > 0.02 {
-                        let ink = if pinned { gfx::mix(teal, white, 0.25 * over_pin) } else { gfx::mix([140, 140, 150, a], white, over_pin) };
+                        let ink = if pinned { gfx::mix(light, white, 0.25 * over_pin) } else { gfx::mix([140, 140, 150, a], white, over_pin) };
                         let ink = [ink[0], ink[1], ink[2], (ink[3] as f32 * strength) as u8];
                         draw_pin(pm, PIN_X * s, (y + CLIP_ROW_H / 2.0 - 0.5) * s, s, ink, pinned);
                     }
@@ -131,10 +129,12 @@ impl App {
         // Scroll indicator when there are more entries than rows.
         if count > clipboard::VISIBLE {
             let (top, height) = (CLIP_ROWS_Y, CLIP_ROW_H * clipboard::VISIBLE as f32);
+            let alpha = alpha * self.settled();
+            let light = constellation::tone(constellation::LIGHT, alpha);
             fill_rounded(pm, 410.0 * s, top * s, 3.0 * s, height * s, 1.5 * s, [255, 255, 255, (alpha * 22.0) as u8]);
             let thumb = height * clipboard::VISIBLE as f32 / count as f32;
             let at = top + (height - thumb) * self.clip.history.scroll as f32 / (count - clipboard::VISIBLE) as f32;
-            fill_rounded(pm, 410.0 * s, at * s, 3.0 * s, thumb * s, 1.5 * s, teal);
+            fill_rounded(pm, 410.0 * s, at * s, 3.0 * s, thumb * s, 1.5 * s, light);
         }
     }
 

@@ -12,6 +12,8 @@ mod gfx;
 mod glass;
 mod hotkey;
 mod icon;
+#[cfg(windows)]
+mod layered;
 mod localtime;
 mod location;
 mod loopback;
@@ -159,9 +161,14 @@ enum View {
 struct App {
     window: Option<Rc<Window>>,
     surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    /// The picture Windows takes the notch's from.
+    #[cfg(windows)]
+    canvas: Option<layered::Canvas>,
     font: Option<Font>,
     /// A semibold face for titles; falls back to `font`.
     bold: Option<Font>,
+    /// The elegant letters of big titles (Italiana, part of the app).
+    display: Option<Font>,
     media: MediaState,
     /// Playing a song: when its state was last read, the handle to control the player, where the bar is being dragged to, and whether Sky Island moved the song itself.
     play: ui::Playback,
@@ -212,6 +219,9 @@ struct App {
     tab_bar: ui::TabHighlight,
     /// Lists and the calendar easing in after they changed: how far along they are, the way they come from, and what the list was.
     slides: ui::Slides,
+    /// The spark of the last click, while it lasts, and whether the mouse was on something that answers to it in the last frame.
+    spark: Option<ui::Spark>,
+    touching: std::cell::Cell<bool>,
     /// The change from one view to another: how far the new view has taken over, the view fading out, and the way the new one slides from.
     switch: ui::ViewSwitch,
     /// Hover glows, switch knobs and other small values that glide towards their goal.
@@ -220,6 +230,8 @@ struct App {
     pacing: ui::Pacing,
     /// The open notch's background (body, glow and border), kept while nothing about it changes.
     body: Option<(ui::BodyKey, Pixmap)>,
+    /// The same picture at its tallest, while the open notch grows or shrinks, with the width, scale and theme it is for.
+    tall_body: Option<((u32, u32, bool), Pixmap)>,
     /// While the notch draws what is in it at its full open size (to shrink it into the growing notch), the
     /// height in logical pixels to lay it out for, instead of the window's.
     layout_h: std::cell::Cell<Option<f32>>,
@@ -276,8 +288,11 @@ impl App {
         Self {
             window: None,
             surface: None,
+            #[cfg(windows)]
+            canvas: None,
             font: load_font(),
             bold: load_bold_font(),
+            display: load_display_font(),
             media: MediaState::default(),
             play: ui::Playback::default(),
             view: View::Player,
@@ -315,10 +330,13 @@ impl App {
             art: ui::Art::default(),
             tab_bar: ui::TabHighlight::default(),
             slides: ui::Slides::default(),
+            spark: None,
+            touching: std::cell::Cell::new(false),
             switch: ui::ViewSwitch::default(),
             glows: Glows::default(),
             pacing: ui::Pacing::default(),
             body: None,
+            tall_body: None,
             layout_h: std::cell::Cell::new(None),
             backdrop: None,
             system_light: false,

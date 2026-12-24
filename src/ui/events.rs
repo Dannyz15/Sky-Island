@@ -51,11 +51,13 @@ pub(crate) struct Pointer {
     pub(crate) inside: bool,
     /// When the mouse wheel last changed the tab, so one flick moves one tab.
     pub(crate) last_wheel_tab: Instant,
+    /// The left button is held down.
+    pub(crate) down: bool,
 }
 
 impl Default for Pointer {
     fn default() -> Self {
-        Self { cursor: (0.0, 0.0), hovered: false, enter_at: None, leave_at: None, inside: false, last_wheel_tab: Instant::now() }
+        Self { cursor: (0.0, 0.0), hovered: false, enter_at: None, leave_at: None, inside: false, last_wheel_tab: Instant::now(), down: false }
     }
 }
 

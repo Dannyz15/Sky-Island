@@ -33,7 +33,7 @@ pub(super) struct CityField {
 impl CityField {
     /// The line under the label of the row, and its colour.
     pub(super) fn note(&self) -> (String, [u8; 4]) {
-        let grey = [146, 146, 160, 255];
+        let grey = NOTE;
         let red = [255, 150, 140, 255];
         match (&self.typing, self.status) {
             (Some(_), _) => ("Enter to search, Esc to cancel".to_string(), grey),
@@ -42,7 +42,7 @@ impl CityField {
             (None, CityStatus::NotFound) => ("No such city. Try City, Country".to_string(), red),
             (None, CityStatus::Offline) => ("Could not reach the search. Are you online?".to_string(), red),
             (None, CityStatus::Undetected) => ("Could not tell where you are. Type your city".to_string(), red),
-            (None, CityStatus::Approximate) => ("Approximate. Turn on Windows Location".to_string(), [240, 190, 110, 255]),
+            (None, CityStatus::Approximate) => ("Approximate. Turn on Windows Location".to_string(), constellation::ink(1.0)),
             (None, CityStatus::Idle) => ("Type a city and press Enter".to_string(), grey),
         }
     }
