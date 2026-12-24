@@ -36,25 +36,14 @@ fn paste_drawn_part(pm: &mut Pixmap, layer: &Pixmap, paint: &PixmapPaint, transf
 }
 
 impl App {
-    /// The colour the current view is tinted with.
-    pub(crate) fn accent(&self, view: View) -> [u8; 3] {
-        match view {
-            View::Player | View::Lyrics => self.art.shown.map(|c| c.round().clamp(0.0, 255.0) as u8),
-            View::Timer => [255, 99, 71],
-            View::Water => [64, 170, 255],
-            View::Weather => [255, 190, 70],
-            View::Prayer => [90, 200, 170],
-            View::Stats => [255, 110, 150],
-            View::Shelf => [125, 140, 255],
-            View::Todo => TODO_AMBER,
-            View::Calendar => [200, 120, 255],
-            View::Clipboard => CLIP_TEAL,
-        }
-    }
-
     /// The title font.
     pub(crate) fn heading_font(&self) -> Option<&Font> {
         self.bold.as_ref().or(self.font.as_ref())
+    }
+
+    /// The font of big titles, when it has every letter of `text`; else the title font.
+    pub(crate) fn display_font(&self, text: &str) -> Option<&Font> {
+        self.display.as_ref().filter(|f| text.chars().all(|c| c.is_whitespace() || f.lookup_glyph_index(c) != 0)).or(self.heading_font())
     }
 
     /// Whether the mouse is over a rectangle (logical pixels) of the open notch.
@@ -257,7 +246,7 @@ impl App {
             if let (true, Some(font)) = (self.timer.running(), &self.font) {
                 let text = fmt_remaining(self.timer.remaining(Instant::now()));
                 let color = [255, 255, 255, (collapsed_alpha * 255.0) as u8];
-                draw_text_centered(pixmap, self.heading_font().unwrap_or(font), &text, fw / 2.0, (self.closed_size().1 as f32 / 2.0 + 5.0) * s, 13.0 * s, color, fw);
+                draw_text_centered(pixmap, self.heading_font().unwrap_or(font), &text, self.centre_x(s, fw), (self.closed_size().1 as f32 / 2.0 + 5.0) * s, 13.0 * s, color, fw);
             } else {
                 self.draw_companion(pixmap, s, collapsed_alpha, fw);
             }
@@ -311,7 +300,7 @@ impl App {
         let backdrop = if crate::glass::wants_backdrop(look) { self.backdrop.as_ref().and_then(|b| b.latest()) } else { None };
         let origin = self.window.as_ref().and_then(|w| w.outer_position().ok()).map_or((0, 0), |p| (p.x, p.y));
         let (sun, bucket) = self.sun();
-        let accent = self.accent(self.view);
+        let accent = constellation::LIGHT;
         // Kept at rest only: open or closed, no drop hanging.
         let still = (open == 0.0 || open >= 1.0) && self.drop_room() == 0.0;
         let key = still.then(|| BodyKey {
@@ -351,6 +340,11 @@ impl App {
             clear: self.settings.glass_clear as u8,
         };
         crate::glass::paint(&mut pm, &g);
+        if open > 0.0 && !look.glassy_controls() {
+            // Tiny stars on the black of the open notch.
+            let body_h = (size.1 as f32 - gap - room).max(1.0);
+            stars::draw_dust(&mut pm, (ear, gap, size.0 as f32 - 2.0 * ear, body_h), s, open);
+        }
         if open > 0.0 {
             // The open notch casts a soft shadow on what is below it (the floating pill all round, below the gap above
             // it; the others from the top edge of the screen). It is part of the body, so it is kept with it at rest.

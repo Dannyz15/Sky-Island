@@ -28,7 +28,6 @@ pub(crate) enum Toggle {
     IdleEyes,
     Minimal,
     ClosedMusic,
-    ClosedBars,
     ClosedSpin,
     ClosedEdge,
     ClosedSound,
@@ -219,24 +218,6 @@ impl Page {
             _ => None,
         }
     }
-
-    /// The colour of the page's icon, and of its sliders and choices.
-    pub(super) fn tint(self) -> [u8; 3] {
-        match self {
-            Page::General => [142, 148, 168],
-            Page::Appearance => [170, 112, 255],
-            Page::Notices => [56, 176, 240],
-            Page::Notch => [96, 110, 255],
-            Page::ClosedNotch => [230, 96, 200],
-            Page::Tabs => [255, 176, 64],
-            Page::Music => [255, 82, 124],
-            Page::Location => [64, 196, 124],
-            Page::Sounds => [255, 136, 64],
-            Page::Calendar => [255, 96, 86],
-            Page::Shelf => [140, 200, 70],
-            Page::About => [70, 190, 210],
-        }
-    }
 }
 
 /// The tabs of the notch on the Tabs page: the view, the switch behind it, its name and a few words.
@@ -368,13 +349,12 @@ fn page_rows(page: Page) -> Vec<(&'static str, Vec<RowSpec>)> {
             (
                 "Music",
                 vec![
-                    ("Show music", "The album cover and moving bars on the closed notch while a song plays", T(Toggle::ClosedMusic), ""),
-                    ("Moving bars", "Five bars that rise and fall beside the clock", T(Toggle::ClosedBars), ""),
-                    ("Spinning record", "The cover turns like a record; off keeps it still", T(Toggle::ClosedSpin), ""),
-                    ("Edge glow", "A thin line along the notch in the cover's colour that breathes", T(Toggle::ClosedEdge), ""),
+                    ("Show music", "The song as a small constellation, and its name, on the closed notch while a song plays", T(Toggle::ClosedMusic), ""),
+                    ("Pulsing light", "The light round the stars swells and fades with the song; off keeps it steady", T(Toggle::ClosedSpin), ""),
+                    ("Edge glow", "A thin line of light along the notch that breathes", T(Toggle::ClosedEdge), ""),
                     (
-                        "Bars follow the sound",
-                        "Listens to the sound this PC plays, only while the bars show and only on this PC, so they rise with the music. Off, they move to a made-up beat",
+                        "Light follows the sound",
+                        "Listens to the sound this PC plays, only while the light moves and only on this PC, so it swells with the music. Off, it moves to a made-up beat",
                         T(Toggle::ClosedSound),
                         "",
                     ),

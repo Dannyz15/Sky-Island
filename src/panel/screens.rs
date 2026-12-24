@@ -25,9 +25,9 @@ pub(super) struct Detected {
 pub(super) type Raw = (u32, i32, i32, u32, u32, bool);
 
 /// The picker's control: the map of the screens, then the All and Every tiles.
-pub(super) const SCREEN_MAP: (f32, f32) = (300.0, 84.0);
+pub(super) const SCREEN_MAP: (f32, f32) = (320.0, 84.0);
 /// The width of the two tiles at the right (All above, Every below), and the room between them and the map.
-const ALL_W: f32 = 66.0;
+const ALL_W: f32 = 84.0;
 const GAP: f32 = 8.0;
 /// The room between the two tiles.
 const STACK_GAP: f32 = 6.0;

@@ -174,6 +174,16 @@ pub fn secs_until(next: &Next, today: i64, now_secs: u32) -> i64 {
     (next.date - today) * 86_400 + i64::from(next.minute) * 60 - i64::from(now_secs)
 }
 
+/// How much of the wait for the next prayer is over, 0 to 1: since the last one that came (yesterday's last, before the
+/// first of the day; its time is taken to be today's), with `until` seconds to go.
+pub fn waited(day: &Day, now_secs: u32, until: i64) -> f32 {
+    let now = i64::from(now_secs);
+    let times = || (0..NAMES.len()).filter(|i| is_prayer(*i)).map(|i| i64::from(day.times[i]) * 60);
+    let last = times().filter(|t| *t <= now).max().or_else(|| times().max().map(|t| t - 86_400)).unwrap_or(now);
+    let (gone, whole) = (now - last, now - last + until.max(0));
+    if whole > 0 { (gone as f32 / whole as f32).clamp(0.0, 1.0) } else { 0.0 }
+}
+
 /// A prayer whose time came in the last two minutes, for the notice. (A time passed long ago, such as when the
 /// PC wakes in the afternoon, is not announced.)
 pub fn just_arrived(table: &Table, today: i64, now_secs: u32) -> Option<(usize, u32)> {
@@ -451,6 +461,17 @@ mod tests {
 
     fn secs(h: u32, m: u32) -> u32 {
         h * 3600 + m * 60
+    }
+
+    #[test]
+    fn the_wait_for_a_prayer_goes_from_nothing_to_all_of_it() {
+        // Between Dhuhr (12:57) and Asr (16:19).
+        assert_eq!(waited(&day(100, T), secs(12, 57), 202 * 60), 0.0);
+        assert_eq!(waited(&day(100, T), secs(12, 57) + 101 * 60, 101 * 60), 0.5);
+        assert_eq!(waited(&day(100, T), secs(16, 18) + 59, 0), 1.0);
+        // Before Fajr it counts from yesterday's Isha (20:08): 4 hours less 8 minutes of night are over at midnight.
+        let early = waited(&day(100, T), 0, 337 * 60);
+        assert!((early - 232.0 / 569.0).abs() < 1e-4, "{early}");
     }
 
     #[test]

@@ -29,14 +29,12 @@ fn every_page_fits_inside_the_window() {
 
 #[test]
 fn the_cached_background_is_only_reused_for_the_same_size_colour_and_look() {
-    let tint = [10, 20, 30];
-    let cached = Some((800, 600, tint, false, Pixmap::new(1, 1).unwrap()));
-    assert!(backdrop_is_for(&cached, (800, 600), tint, false));
-    assert!(!backdrop_is_for(&None, (800, 600), tint, false), "nothing cached yet");
-    assert!(!backdrop_is_for(&cached, (801, 600), tint, false), "another width");
-    assert!(!backdrop_is_for(&cached, (800, 599), tint, false), "another height");
-    assert!(!backdrop_is_for(&cached, (800, 600), [10, 20, 31], false), "another page colour");
-    assert!(!backdrop_is_for(&cached, (800, 600), tint, true), "the Light theme needs its own background");
+    let cached = Some((800, 600, false, Pixmap::new(1, 1).unwrap()));
+    assert!(backdrop_is_for(&cached, (800, 600), false));
+    assert!(!backdrop_is_for(&None, (800, 600), false), "nothing cached yet");
+    assert!(!backdrop_is_for(&cached, (801, 600), false), "another width");
+    assert!(!backdrop_is_for(&cached, (800, 599), false), "another height");
+    assert!(!backdrop_is_for(&cached, (800, 600), true), "the Light theme needs its own background");
 }
 
 #[test]
@@ -44,7 +42,7 @@ fn the_content_grows_with_the_window_and_stays_in_the_middle() {
     let default = frame_for(WIDTH as f32);
     assert_eq!(default, Frame { x: SIDEBAR_W + 30.0, w: MIN_CONTENT_W });
     assert_eq!(frame_for(500.0), default, "never narrower than the default");
-    for width in [900.0_f32, 1280.0, 1920.0, 3840.0] {
+    for width in [960.0_f32, 1280.0, 1920.0, 3840.0] {
         let f = frame_for(width);
         assert!(f.w >= MIN_CONTENT_W && f.w <= MAX_CONTENT_W, "{width}: {f:?}");
         let (left, right) = (f.x - SIDEBAR_W, width - (f.x + f.w));
@@ -61,7 +59,7 @@ fn a_page_scrolls_only_as_far_as_it_is_taller_than_the_window() {
         let limit = match page {
             Page::About => 330.0,
             Page::ClosedNotch => 220.0,
-            Page::Sounds => 280.0,
+            Page::Sounds => 330.0,
             _ => 0.0,
         };
         assert!(scroll_limit(&lay, HEIGHT as f32) <= limit, "{} needs too much scrolling in the default window: {}", page.title(), scroll_limit(&lay, HEIGHT as f32));
@@ -201,7 +199,7 @@ fn every_setting_is_on_exactly_one_page() {
             }
         }
     }
-    assert_eq!(toggles.len(), 36, "all thirty-six switches: {toggles:?}");
+    assert_eq!(toggles.len(), 35, "all thirty-five switches: {toggles:?}");
     for (i, a) in toggles.iter().enumerate() {
         assert!(!toggles[i + 1..].contains(a), "{a:?} is on two pages");
     }

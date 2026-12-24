@@ -47,11 +47,6 @@ pub fn gradient_rounded(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32,
     pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
 }
 
-/// Fill a circle with a top-to-bottom gradient.
-pub fn gradient_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, from: [u8; 4], to: [u8; 4]) {
-    gradient_rounded(pm, cx - r, cy - r, r * 2.0, r * 2.0, r, from, to, false);
-}
-
 /// Outline a rounded rectangle.
 pub fn stroke_rounded(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: [u8; 4]) {
     let Some(path) = rounded_path(x, y, w, h, r) else { return };
@@ -98,35 +93,6 @@ pub fn glass_piece(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, k: f
     glass_rim(pm, x, y, w, h, r, 1.0 * s, k);
 }
 
-/// Stroke a clockwise arc from 12 o'clock covering `frac` of a circle, shaded from `top` at the top
-/// of the circle to `bottom` at its foot.
-pub fn stroke_arc_gradient(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, width: f32, frac: f32, top: [u8; 4], bottom: [u8; 4]) {
-    if frac < 0.002 {
-        return;
-    }
-    let steps = ((frac * 120.0).ceil() as usize).max(2);
-    let start = -std::f32::consts::FRAC_PI_2;
-    let mut pb = PathBuilder::new();
-    for i in 0..=steps {
-        let ang = start + std::f32::consts::TAU * frac * i as f32 / steps as f32;
-        let (x, y) = (cx + r * ang.cos(), cy + r * ang.sin());
-        if i == 0 {
-            pb.move_to(x, y);
-        } else {
-            pb.line_to(x, y);
-        }
-    }
-    let Some(path) = pb.finish() else { return };
-    let stops = vec![GradientStop::new(0.0, color(top)), GradientStop::new(1.0, color(bottom))];
-    let Some(shader) = LinearGradient::new(Point::from_xy(cx, cy - r), Point::from_xy(cx, cy + r), stops, SpreadMode::Pad, Transform::identity()) else {
-        return;
-    };
-    let paint = Paint { shader, anti_alias: true, ..Default::default() };
-    let cap = if frac >= 0.999 { tiny_skia::LineCap::Butt } else { tiny_skia::LineCap::Round };
-    let stroke = Stroke { width, line_cap: cap, ..Default::default() };
-    pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-}
-
 /// A soft round glow that fades from `c` at the centre to nothing at `radius`. With a mask it is
 /// clipped to the mask's shape.
 pub fn glow(pm: &mut Pixmap, cx: f32, cy: f32, radius: f32, c: [u8; 4], mask: Option<&Mask>) {
@@ -141,31 +107,8 @@ pub fn glow(pm: &mut Pixmap, cx: f32, cy: f32, radius: f32, c: [u8; 4], mask: Op
     }
 }
 
-/// How strong `glow` (of this alpha) is at each pixel of a `w` x `h` picture, kept as a mask. The same glow in
-/// another colour is then `fill_through` the mask: 1.3 ms instead of 3.4 ms for a window-sized glow, the same picture.
-pub fn glow_mask(w: u32, h: u32, cx: f32, cy: f32, radius: f32, alpha: u8) -> Option<Mask> {
-    let mut shape = Pixmap::new(w, h)?;
-    glow(&mut shape, cx, cy, radius, [255, 255, 255, alpha], None);
-    Some(Mask::from_pixmap(shape.as_ref(), tiny_skia::MaskType::Alpha))
-}
-
-/// The whole picture in colour `c`, as much of it as `mask` (the same size) lets through.
-pub fn fill_through(pm: &mut Pixmap, c: [u8; 3], mask: &Mask) {
-    let mut paint = Paint::default();
-    paint.set_color(color([c[0], c[1], c[2], 255]));
-    paint.anti_alias = true;
-    if let Some(rect) = Rect::from_xywh(0.0, 0.0, pm.width() as f32, pm.height() as f32) {
-        pm.fill_rect(rect, &paint, Transform::identity(), Some(mask));
-    }
-}
-
-/// A soft shadow below a rounded rectangle, built from a few growing translucent layers.
-pub fn soft_shadow(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, spread: f32, strength: u8) {
-    shadow_layers(pm, x, y, w, h, r, spread, strength, tiny_skia::BlendMode::SourceOver, false);
-}
-
-/// The same shadow, drawn behind a solid shape that fills the rectangle (so it shows only outside it). The part under the
-/// shape is left out: it would be covered anyway, and for a big notch it is most of the cost of the shadow.
+/// A soft shadow behind a solid shape that fills the rectangle, built from a few growing translucent layers. It shows only
+/// outside the shape: the part under it would be covered anyway, and for a big notch it is most of the cost of the shadow.
 pub fn soft_shadow_behind(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, spread: f32, strength: u8) {
     shadow_layers(pm, x, y, w, h, r, spread, strength, tiny_skia::BlendMode::DestinationOver, true);
 }
@@ -562,18 +505,5 @@ mod tests {
         paint.anti_alias = true;
         let path = PathBuilder::from_circle(30.0, 20.0, 9.0).unwrap();
         pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
-    }
-
-    #[test]
-    fn a_glow_through_its_mask_is_the_same_picture_as_the_glow() {
-        let (w, h) = (300u32, 240u32);
-        let mask = glow_mask(w, h, 276.0, 10.0, 165.0, 20).unwrap();
-        for tint in [[96u8, 110, 255], [255, 176, 64], [142, 148, 168]] {
-            let (mut a, mut b) = (Pixmap::new(w, h).unwrap(), Pixmap::new(w, h).unwrap());
-            glow(&mut a, 276.0, 10.0, 165.0, [tint[0], tint[1], tint[2], 20], None);
-            fill_through(&mut b, tint, &mask);
-            let worst = a.data().iter().zip(b.data()).map(|(x, y)| (*x as i32 - *y as i32).abs()).max().unwrap();
-            assert!(worst <= 1, "{tint:?} differs by {worst}");
-        }
     }
 }

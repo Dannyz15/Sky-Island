@@ -9,8 +9,6 @@ const TODO_ROWS_Y: f32 = 64.0;
 
 const TODO_ROW_H: f32 = 24.0;
 
-pub(crate) const TODO_AMBER: [u8; 3] = [255, 190, 70];
-
 #[cfg(windows)]
 pub(crate) type ForegroundWindow = windows::Win32::Foundation::HWND;
 #[cfg(not(windows))]
@@ -106,7 +104,7 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
         let grey = [165, 165, 175, a];
-        let rgb = TODO_AMBER;
+        let rgb = constellation::LIGHT;
         let amber = [rgb[0], rgb[1], rgb[2], a];
         // "Add a task" field, which also shows a banner when a reminder fires.
         let field = TODO_FIELD;
@@ -128,9 +126,9 @@ impl App {
             draw_text(pm, heading, &self.notices.alert_msg, (fx + 12.0) * s, (fy + 16.0) * s, 12.0 * s, white, (fw - 24.0) * s);
         } else {
             draw_card(pm, field, 12.0, s, alpha, hot, rgb);
-            gfx::gradient_circle(pm, (fx + 15.0) * s, (fy + fh / 2.0) * s, 8.0 * s, gfx::mix(amber, white, 0.3), amber);
-            fill_rect(pm, (fx + 15.0 - 4.0) * s, (fy + fh / 2.0 - 0.75) * s, 8.0 * s, 1.5 * s, [0, 0, 0, a]);
-            fill_rect(pm, (fx + 15.0 - 0.75) * s, (fy + fh / 2.0 - 4.0) * s, 1.5 * s, 8.0 * s, [0, 0, 0, a]);
+            constellation::fill_oval(pm, (fx + 7.0) * s, (fy + fh / 2.0 - 8.0) * s, 16.0 * s, 16.0 * s, amber);
+            fill_rect(pm, (fx + 15.0 - 4.0) * s, (fy + fh / 2.0 - 0.75) * s, 8.0 * s, 1.5 * s, constellation::on_light(alpha));
+            fill_rect(pm, (fx + 15.0 - 0.75) * s, (fy + fh / 2.0 - 4.0) * s, 1.5 * s, 8.0 * s, constellation::on_light(alpha));
             draw_text(pm, font, "Add a task", (fx + 30.0) * s, (fy + 16.0) * s, 12.0 * s, pick(white, grey, hot), (fw - 44.0) * s);
         }
     }
@@ -142,7 +140,7 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
         let grey = [165, 165, 175, a];
-        let rgb = TODO_AMBER;
+        let rgb = constellation::LIGHT;
         let width = EXPANDED.0 as f32 * s;
         gfx::glow(pm, width / 2.0, 98.0 * s, 70.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 36.0) as u8], None);
         draw_tab_icon(pm, View::Todo, width / 2.0, 90.0 * s, s * 2.4, [rgb[0], rgb[1], rgb[2], a]);
@@ -156,8 +154,7 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
         let grey = [165, 165, 175, a];
-        let rgb = TODO_AMBER;
-        let amber = [rgb[0], rgb[1], rgb[2], a];
+        let rgb = constellation::LIGHT;
         let now = todo::unix_now();
         let today = today_day();
         let zone = localtime::Zone::System;
@@ -193,7 +190,7 @@ impl App {
                 }
 
                 // Checkbox.
-                draw_check(pm, 28.0 * s, (y + 5.0) * s, 14.0 * s, task.done, amber, a);
+                draw_check(pm, 28.0 * s, (y + 5.0) * s, 14.0 * s, task.done, a);
 
                 // When it is due (or its day) as a small tag, so the text only gets the room that is left.
                 let when = task_when(task, today, now, zone, self.settings.clock_24h);
@@ -213,7 +210,7 @@ impl App {
                     } else if *overdue {
                         ([255, 96, 86], [255, 130, 120, a])
                     } else if task.due.is_some() {
-                        (rgb, [255, 214, 140, a])
+                        (rgb, constellation::ink(alpha))
                     } else {
                         ([255, 255, 255], [165, 165, 175, a])
                     };
@@ -242,7 +239,7 @@ impl App {
     /// The scroll indicator when there are more tasks than rows.
     fn todo_scroll_bar(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let a = (alpha * 255.0) as u8;
-        let rgb = TODO_AMBER;
+        let rgb = constellation::LIGHT;
         let amber = [rgb[0], rgb[1], rgb[2], a];
         // Scroll indicator when there are more tasks than rows.
         let total = self.todo.tasks.len();
@@ -260,7 +257,7 @@ impl App {
         let Some(font) = &self.font else { return };
         let a = (alpha * 255.0) as u8;
         let (white, grey) = ([255, 255, 255, a], [165, 165, 175, a]);
-        let rgb = TODO_AMBER;
+        let rgb = constellation::LIGHT;
         let amber = [rgb[0], rgb[1], rgb[2], a];
         let (clock, ed, clock_24h) = (clock_now(), &self.edit.editor, self.settings.clock_24h);
         // A pill that is lit when chosen, and brighter under the mouse.
@@ -268,8 +265,7 @@ impl App {
             let r = editor::rect(action);
             let (x, y, w, h) = (r.0 * s, r.1 * s, r.2 * s, r.3 * s);
             if on {
-                gfx::gradient_rounded(pm, x, y, w, h, h / 2.0, [rgb[0], rgb[1], rgb[2], (alpha * 80.0) as u8], [rgb[0], rgb[1], rgb[2], (alpha * 38.0) as u8], false);
-                gfx::stroke_rounded(pm, x + 0.5 * s, y + 0.5 * s, w - s, h - s, h / 2.0, s, [rgb[0], rgb[1], rgb[2], (alpha * 110.0) as u8]);
+                constellation::lit_outline(pm, (x, y, w, h), h / 2.0, s, alpha);
             } else {
                 let boost = pick(14.0, 0.0, self.hot_t(r, s));
                 fill_rounded(pm, x, y, w, h, h / 2.0, [255, 255, 255, (alpha * (16.0 + boost)) as u8]);
@@ -277,7 +273,7 @@ impl App {
         };
         let label = |pm: &mut Pixmap, action: editor::Action, text: &str, color: [u8; 4]| {
             let r = editor::rect(action);
-            draw_text_centered(pm, font, text, (r.0 + r.2 / 2.0) * s, (r.1 + 16.0) * s, 11.0 * s, color, r.2 * s);
+            draw_text_centered(pm, font, text, (r.0 + r.2 / 2.0) * s, (r.1 + 15.5) * s, 10.0 * s, color, r.2 * s);
         };
 
         // The task's name, in a field that glows while you type.
@@ -308,7 +304,7 @@ impl App {
         }
         let dt = editor::DATE_TEXT;
         let (text, color) = match ed.date {
-            Some(day) => (calendar::long_date(day), if day == clock.today { amber } else { white }),
+            Some(day) => (calendar::long_date(day), if day == clock.today { constellation::ink(alpha) } else { white }),
             None => ("No date".to_string(), grey),
         };
         draw_text_centered(pm, self.heading_font().unwrap_or(font), &text, (dt.0 + dt.2 / 2.0) * s, (dt.1 + 16.0) * s, 12.0 * s, color, dt.2 * s);
@@ -341,7 +337,7 @@ impl App {
                 label(pm, editor::Action::Meridiem, if hour < 12 { "AM" } else { "PM" }, white);
             }
             let (status, past) = ed.status(clock);
-            let c = if past { [255, 130, 120, a] } else { [255, 214, 140, a] };
+            let c = if past { [255, 130, 120, a] } else { constellation::ink(alpha) };
             draw_text(pm, font, &status, 396.0 * s - text_width(font, &status, 10.0 * s), (editor::REMIND_Y + 16.0) * s, 10.0 * s, c, 90.0 * s);
         } else {
             draw_text(pm, font, "No reminder", 126.0 * s, (editor::REMIND_Y + 16.0) * s, 11.0 * s, [135, 135, 148, a], 120.0 * s);
@@ -360,9 +356,9 @@ impl App {
         }
         let r = editor::rect(editor::Action::Save);
         let hot = self.hot_t(r, s);
-        gfx::glow(pm, (r.0 + r.2 / 2.0) * s, (r.1 + r.3 / 2.0) * s, 46.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * pick(80.0, 46.0, hot)) as u8], None);
+        gfx::glow(pm, (r.0 + r.2 / 2.0) * s, (r.1 + r.3 / 2.0) * s, 32.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * pick(80.0, 46.0, hot)) as u8], None);
         gfx::gradient_rounded(pm, r.0 * s, r.1 * s, r.2 * s, r.3 * s, r.3 * s / 2.0, gfx::mix(amber, white, pick(0.4, 0.25, hot)), amber, false);
-        label(pm, editor::Action::Save, if ed.index.is_some() { "Save" } else { "Add" }, [20, 14, 0, a]);
+        label(pm, editor::Action::Save, if ed.index.is_some() { "Save" } else { "Add" }, constellation::on_light(alpha));
     }
 
     /// A click in the To-do view. (`cx`, `cy`) is the spot in the view's own coordinates.

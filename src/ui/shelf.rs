@@ -128,7 +128,7 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let (white, grey) = ([255, 255, 255, a], [165, 165, 175, a]);
         let width = EXPANDED.0 as f32 * s;
-        let rgb = self.accent(View::Shelf);
+        let rgb = constellation::LIGHT;
         let heading = self.heading_font().unwrap_or(font);
 
         let empty = self.shelf.items.is_empty();
@@ -152,7 +152,7 @@ impl App {
         }
 
         if empty {
-            let ink = if self.shelf_ui.drag_hover { white } else { [190, 195, 235, a] };
+            let ink = if self.shelf_ui.drag_hover { white } else { [rgb[0], rgb[1], rgb[2], a] };
             draw_tab_icon(pm, View::Shelf, width / 2.0, 70.0 * s, s * 2.2, ink);
             let title = if self.shelf_ui.drag_hover { "Release to add" } else { "Drop files here" };
             draw_text_centered(pm, heading, title, width / 2.0, 108.0 * s, 15.0 * s, white, width - 80.0 * s);
@@ -161,7 +161,6 @@ impl App {
             return;
         }
 
-        const PALETTE: [[u8; 3]; 6] = [[255, 99, 71], [80, 200, 120], [90, 150, 255], [255, 190, 70], [190, 120, 255], [70, 200, 210]];
         for slot in 0..COLS * ROWS {
             self.animated_row(pm, s, slot / COLS, ROWS, |pm| {
                 let Some(i) = self.shelf.index_at(slot) else { return };
@@ -185,12 +184,10 @@ impl App {
                     let at = Transform::from_scale(scale, scale).post_translate((x + (w - 32.0) / 2.0) * s, (y + 7.0) * s);
                     pm.draw_pixmap(0, 0, icon.as_ref(), &paint, at, None);
                 } else {
-                    // No shell icon available: fall back to a colored extension badge.
+                    // No shell icon available: fall back to a badge with the extension.
                     let badge = shelf::badge(path);
-                    let c = PALETTE[badge.bytes().map(usize::from).sum::<usize>() % PALETTE.len()];
-                    let top = [c[0], c[1], c[2], a];
-                    gfx::gradient_rounded(pm, (x + (w - 34.0) / 2.0) * s, (y + 8.0) * s, 34.0 * s, 18.0 * s, 5.0 * s, gfx::mix(top, white, 0.25), top, false);
-                    draw_text_centered(pm, font, &badge, (x + w / 2.0) * s, (y + 21.0) * s, 10.0 * s, [0, 0, 0, a], 32.0 * s);
+                    fill_rounded(pm, (x + (w - 34.0) / 2.0) * s, (y + 8.0) * s, 34.0 * s, 18.0 * s, 9.0 * s, [rgb[0], rgb[1], rgb[2], a]);
+                    draw_text_centered(pm, font, &badge, (x + w / 2.0) * s, (y + 21.0) * s, 10.0 * s, constellation::on_light(alpha), 32.0 * s);
                 }
 
                 draw_text_centered(pm, font, &shelf::file_name(path), (x + w / 2.0) * s, (y + h - 10.0) * s, 10.0 * s, pick(white, [225, 225, 232, a], hot), (w - 8.0) * s);

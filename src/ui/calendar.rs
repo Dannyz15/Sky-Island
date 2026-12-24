@@ -4,7 +4,7 @@ use crate::*;
 
 const KEY_CAL_SELECTED: u64 = 0x4000_0000_0000_0010;
 
-// Calendar tab layout, in logical pixels: month grid on the left, the chosen day's tasks on the right.
+// Calendar tab layout, in logical pixels: month grid on the left, the chosen day's ring in the middle and its tasks on the right.
 // The month heading stays at the top; the weekday letters and the dates sit lower, with a gap between.
 const CAL_GRID: (f32, f32) = (24.0, 65.0);
 
@@ -17,18 +17,30 @@ const CAL_NEXT: (f32, f32, f32, f32) = (168.0, 30.0, 24.0, 16.0);
 
 const CAL_TITLE: (f32, f32, f32, f32) = (52.0, 30.0, 112.0, 16.0);
 
-/// The day panel on the right, from this x to `CAL_PANEL_X + CAL_PANEL_W`.
-const CAL_PANEL_X: f32 = 216.0;
+/// The chosen day in the middle: a ring for its 24 hours.
+const CAL_RING: (f32, f32, f32) = (243.0, 88.0, 35.0);
 
-const CAL_PANEL_W: f32 = 180.0;
+/// The day's tasks on the right, from this x to `CAL_PANEL_X + CAL_PANEL_W`.
+const CAL_PANEL_X: f32 = 296.0;
 
-const CAL_ROWS_Y: f32 = 60.0;
+const CAL_PANEL_W: f32 = 108.0;
 
-const CAL_ROW_H: f32 = 20.0;
+const CAL_ROWS_Y: f32 = 34.0;
+
+const CAL_ROW_H: f32 = 26.0;
 
 const CAL_VISIBLE: usize = 4;
 
-const CAL_ADD: (f32, f32, f32, f32) = (CAL_PANEL_X, 142.0, CAL_PANEL_W, 18.0);
+const CAL_ADD: (f32, f32, f32, f32) = (CAL_PANEL_X, 141.0, CAL_PANEL_W, 20.0);
+
+/// How much of a day's 24 hours is gone: all of a day before `today`, none of one after it, and `minute` of the day itself.
+fn day_gone(day: i64, today: i64, minute: u32) -> f32 {
+    match day.cmp(&today) {
+        std::cmp::Ordering::Less => 1.0,
+        std::cmp::Ordering::Equal => minute as f32 / 1440.0,
+        std::cmp::Ordering::Greater => 0.0,
+    }
+}
 
 /// A day's row in the week view, which fills the place of the month grid.
 fn cal_week_rect(i: usize) -> (f32, f32, f32, f32) {
@@ -47,9 +59,7 @@ impl App {
         let heading = self.heading_font().unwrap_or(font);
         let a = (alpha * 255.0) as u8;
         let (white, grey) = ([255, 255, 255, a], [165, 165, 175, a]);
-        let amber = [TODO_AMBER[0], TODO_AMBER[1], TODO_AMBER[2], a];
-        let rgb = self.accent(View::Calendar);
-        let violet = [rgb[0], rgb[1], rgb[2], a];
+        let light = constellation::tone(constellation::LIGHT, alpha);
         const NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
         let start = calendar::week_start(self.cal.selected, monday);
         for i in 0..7 {
@@ -58,8 +68,7 @@ impl App {
             let (x, y, w, h) = rect;
             let is_today = day == today;
             if day == self.cal.selected {
-                gfx::gradient_rounded(pm, x * s, y * s, w * s, h * s, 6.0 * s, [255, 255, 255, (alpha * 44.0) as u8], [255, 255, 255, (alpha * 22.0) as u8], false);
-                gfx::stroke_rounded(pm, x * s + 0.5 * s, y * s + 0.5 * s, w * s - s, h * s - s, 6.0 * s, s, [255, 255, 255, (alpha * 90.0) as u8]);
+                fill_rounded(pm, x * s, y * s, w * s, h * s, 6.0 * s, [234, 246, 255, (alpha * 34.0) as u8]);
             } else {
                 let glow = self.hot_t(rect, s);
                 if glow > 0.01 {
@@ -67,18 +76,12 @@ impl App {
                 }
             }
             if is_today {
-                gfx::gradient_rounded(pm, x * s + 2.0 * s, y * s + 1.0 * s, 32.0 * s, (h - 2.0) * s, 5.0 * s, gfx::mix(violet, white, 0.25), violet, false);
+                fill_rounded(pm, x * s + 2.0 * s, y * s + 1.0 * s, 32.0 * s, (h - 2.0) * s, 6.0 * s, light);
             }
             let (_, _, dom) = calendar::civil_from_days(day);
             let name = NAMES[calendar::weekday(day)];
             let weekend = calendar::weekday(day) >= 5;
-            let ink = if is_today {
-                white
-            } else if weekend {
-                [190, 175, 225, a]
-            } else {
-                grey
-            };
+            let ink = if is_today { constellation::on_light(alpha) } else { grey };
             draw_text_centered(pm, font, name, (x + 17.0) * s, (y + 10.5) * s, 9.0 * s, ink, 30.0 * s);
             draw_text(
                 pm,
@@ -87,12 +90,12 @@ impl App {
                 (x + 42.0) * s,
                 (y + 10.5) * s,
                 10.0 * s,
-                if weekend && !is_today { [190, 175, 225, a] } else { white },
+                if weekend && !is_today { grey } else { white },
                 24.0 * s,
             );
             let (open, total) = self.todo.day_counts(day);
             for k in 0..total.min(8) {
-                let colour = if k < open { amber } else { [110, 110, 120, a] };
+                let colour = if k < open { light } else { [110, 110, 120, a] };
                 fill_circle(pm, (x + 70.0 + k as f32 * 6.0) * s, (y + h / 2.0) * s, 1.8 * s, colour);
             }
         }
@@ -108,7 +111,8 @@ impl App {
         }
         self.calendar_header(pm, s, alpha);
         self.calendar_days(pm, s, alpha);
-        self.calendar_day_card(pm, s, alpha);
+        self.calendar_ring(pm, s, alpha);
+        self.calendar_tasks(pm, s, alpha);
         self.calendar_add_button(pm, s, alpha);
     }
 
@@ -143,9 +147,7 @@ impl App {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
         let grey = [165, 165, 175, a];
-        let amber = [TODO_AMBER[0], TODO_AMBER[1], TODO_AMBER[2], a];
-        let rgb = self.accent(View::Calendar);
-        let violet = [rgb[0], rgb[1], rgb[2], a];
+        let light = constellation::tone(constellation::LIGHT, alpha);
         let today = today_day();
         let selected = self.cal.selected;
         let monday = self.settings.week_monday;
@@ -157,13 +159,13 @@ impl App {
             }
             for (i, head) in calendar::week_heads(monday).iter().enumerate() {
                 let x = CAL_GRID.0 + (i as f32 + 0.5) * CAL_CELL.0;
-                let ink = if calendar::is_weekend(i, monday) { gfx::mix(grey, violet, 0.45) } else { [130, 130, 142, a] };
+                let ink = [132, 138, 143, a];
                 draw_text_centered(pm, font, head, x * s, CAL_HEADS_Y * s, 9.0 * s, ink, CAL_CELL.0 * s);
             }
 
-            // Month grid: the selected day is outlined (the outline glides from day to day), today is filled, and
-            // a dot marks days with tasks.
-            if let Some(i) = (0..calendar::CELLS).find(|&i| self.cal.cell(i, monday) == Some(selected)) {
+            // Month grid: the selected day is outlined (the outline glides from day to day), today is a disc of
+            // light, and days with tasks are marked.
+            if let Some(i) = (0..calendar::CELLS).find(|&i| self.cal.cell(i, monday) == Some(selected)).filter(|_| selected != today) {
                 let (x, y, w, h) = cal_cell_rect(i);
                 let gx = self.glows.follow(KEY_CAL_SELECTED, x as f64, 30.0, 0.78) as f32;
                 let gy = self.glows.follow(KEY_CAL_SELECTED + 1, y as f64, 30.0, 0.78) as f32;
@@ -192,47 +194,60 @@ impl App {
                     }
                 }
                 if is_today {
-                    gfx::glow(pm, (x + w / 2.0) * s, (y + h / 2.0) * s, 16.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 70.0) as u8], None);
-                    gfx::gradient_rounded(pm, (x + 3.0) * s, (y + 1.0) * s, (w - 6.0) * s, (h - 2.0) * s, 5.0 * s, gfx::mix(violet, white, 0.25), violet, false);
+                    let (cx, cy) = ((x + w / 2.0) * s, (y + h / 2.0) * s);
+                    gfx::glow(pm, cx, cy, 16.0 * s, constellation::tone(constellation::EMBER, alpha * 0.4), None);
+                    constellation::fill_oval(pm, cx - 8.0 * s, cy - 8.0 * s, 16.0 * s, 16.0 * s, light);
                 }
                 let (_, _, dom) = calendar::civil_from_days(day);
                 let weekend = calendar::is_weekend(i % 7, monday);
+                // A day with something to do is in light; one whose tasks are all done has a grey dot.
+                let (open, total) = self.todo.day_counts(day);
                 let ink = if is_today {
-                    white
+                    constellation::on_light(alpha)
+                } else if open > 0 {
+                    constellation::ink(alpha)
                 } else if weekend {
-                    [190, 175, 225, a]
+                    grey
                 } else {
                     white
                 };
-                draw_text_centered(pm, if is_today { heading } else { font }, &dom.to_string(), (x + w / 2.0) * s, (y + 11.5) * s, 10.0 * s, ink, w * s);
-                let (open, total) = self.todo.day_counts(day);
-                if total > 0 {
-                    let dot = if open > 0 { amber } else { [110, 110, 120, a] };
-                    fill_circle(pm, (x + w / 2.0) * s, (y + 14.3) * s, 1.2 * s, if is_today { white } else { dot });
+                let face = if is_today || open > 0 { heading } else { font };
+                draw_text_centered(pm, face, &dom.to_string(), (x + w / 2.0) * s, (y + 11.5) * s, 10.0 * s, ink, w * s);
+                if total > 0 && open == 0 && !is_today {
+                    fill_circle(pm, (x + w / 2.0) * s, (y + 14.3) * s, 1.2 * s, [100, 106, 110, a]);
                 }
             }
         };
         self.slide_in(pm, s, grid);
     }
 
-    /// The card of the selected day: its heading and its tasks.
-    fn calendar_day_card(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+    /// The selected day: its date in a ring of its 24 hours, lit as far as the day has gone, with a bead at the time of
+    /// each reminder.
+    fn calendar_ring(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let Some(font) = &self.font else { return };
         let heading = self.heading_font().unwrap_or(font);
         let a = (alpha * 255.0) as u8;
-        let white = [255, 255, 255, a];
-        let grey = [165, 165, 175, a];
-        let amber = [TODO_AMBER[0], TODO_AMBER[1], TODO_AMBER[2], a];
-        let rgb = self.accent(View::Calendar);
-        let violet = [rgb[0], rgb[1], rgb[2], a];
-        let today = today_day();
-        let now = todo::unix_now();
-        let zone = localtime::Zone::System;
-        let selected = self.cal.selected;
-        // The selected day sits in a card: its heading and its tasks.
-        draw_card(pm, (CAL_PANEL_X - 8.0, 34.0, CAL_PANEL_W + 16.0, 126.0), 12.0, s, alpha, 0.0, rgb);
-        draw_text(pm, heading, &calendar::long_date(selected), CAL_PANEL_X * s, 48.0 * s, 13.0 * s, white, 120.0 * s);
+        let (white, grey) = ([255, 255, 255, a], [146, 154, 160, a]);
+        let (selected, today) = (self.cal.selected, today_day());
+        let (cx, cy, r) = CAL_RING;
+        let ring = constellation::Ring { cx: cx * s, cy: cy * s, r: r * s, width: 4.0 * s };
+        let (hour, minute, _, _) = local_time();
+        let gone = self.glows.follow(KEY_CAL_SELECTED + 2, day_gone(selected, today, hour * 60 + minute) as f64, 14.0, 1.0) as f32;
+        constellation::draw_ring(pm, ring, gone, if selected == today { 0.9 } else { 0.35 }, 0.0, alpha);
         let ids = self.todo.on_day(selected);
+        for task in ids.iter().map(|&i| &self.todo.tasks[i]) {
+            let Some(due) = task.due else { continue };
+            let (_, at) = localtime::Zone::System.split(due);
+            let (x, y) = constellation::on_ring(ring, at as f32 / 1440.0);
+            if !theme::is_glass() {
+                fill_circle(pm, x, y, 5.2 * s, [0, 0, 0, a]);
+            }
+            fill_circle(pm, x, y, 3.4 * s, if task.done { [106, 114, 120, a] } else { white });
+        }
+        let (_, _, dom) = calendar::civil_from_days(selected);
+        const NAMES: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        draw_text_centered(pm, heading, &dom.to_string(), ring.cx, (cy + 7.0) * s, 27.0 * s, white, 56.0 * s);
+        draw_text_centered(pm, font, NAMES[calendar::weekday(selected)], ring.cx, (cy + 20.0) * s, 9.0 * s, grey, 54.0 * s);
         let note = if ids.len() > CAL_VISIBLE {
             format!("+{} more", ids.len() - CAL_VISIBLE)
         } else if selected == today {
@@ -240,15 +255,18 @@ impl App {
         } else {
             String::new()
         };
-        if !note.is_empty() {
-            let nw = text_width(font, &note, 10.0 * s) / s + 12.0;
-            let nx = CAL_PANEL_X + CAL_PANEL_W - nw;
-            fill_rounded(pm, nx * s, 38.0 * s, nw * s, 15.0 * s, 7.5 * s, [rgb[0], rgb[1], rgb[2], (alpha * 44.0) as u8]);
-            draw_text_centered(pm, font, &note, (nx + nw / 2.0) * s, 49.0 * s, 10.0 * s, gfx::mix(violet, white, 0.5), nw * s);
-        }
+        draw_text_centered(pm, font, &note, ring.cx, 154.0 * s, 10.5 * s, constellation::ink(alpha), 80.0 * s);
+    }
+
+    /// The tasks of the selected day, each with its time under it.
+    fn calendar_tasks(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+        let Some(font) = &self.font else { return };
+        let a = (alpha * 255.0) as u8;
+        let (white, grey) = ([255, 255, 255, a], [146, 154, 160, a]);
+        let now = todo::unix_now();
+        let ids = self.todo.on_day(self.cal.selected);
         if ids.is_empty() {
-            draw_tab_icon(pm, View::Calendar, (CAL_PANEL_X + CAL_PANEL_W / 2.0) * s, 88.0 * s, s * 1.6, [rgb[0], rgb[1], rgb[2], (alpha * 150.0) as u8]);
-            draw_text_centered(pm, font, "No tasks", (CAL_PANEL_X + CAL_PANEL_W / 2.0) * s, 114.0 * s, 12.0 * s, grey, CAL_PANEL_W * s);
+            draw_text_centered(pm, font, "No tasks", (CAL_PANEL_X + CAL_PANEL_W / 2.0) * s, 92.0 * s, 12.0 * s, grey, CAL_PANEL_W * s);
         }
         for (row, &i) in ids.iter().take(CAL_VISIBLE).enumerate() {
             self.animated_row(pm, s, row, CAL_VISIBLE, |pm| {
@@ -257,27 +275,38 @@ impl App {
                 let rect = (CAL_PANEL_X - 4.0, y + 1.0, CAL_PANEL_W + 8.0, CAL_ROW_H - 2.0);
                 let hot = self.hot_t(rect, s);
                 if hot > 0.01 {
-                    fill_rounded(pm, rect.0 * s, rect.1 * s, rect.2 * s, rect.3 * s, 6.0 * s, [255, 255, 255, (alpha * 30.0 * hot) as u8]);
+                    fill_rounded(pm, rect.0 * s, rect.1 * s, rect.2 * s, rect.3 * s, 8.0 * s, [234, 246, 255, (alpha * 26.0 * hot) as u8]);
                 }
-                draw_check(pm, CAL_PANEL_X * s, (y + 4.0) * s, 12.0 * s, task.done, amber, a);
-                let color = if task.done { [120, 120, 130, a] } else { white };
-                // The time of a reminder, so the text only gets the room that is left.
-                let time = task.due.map(|due| split_clock(due, now, zone, self.settings.clock_24h, task.done));
-                let label_w = time.as_ref().map_or(0.0, |(label, _)| text_width(font, label, 9.0 * s));
-                let text_w = (128.0 * s - label_w - if label_w > 0.0 { 6.0 * s } else { 0.0 }).max(30.0 * s);
-                draw_text(pm, font, &task.text, (CAL_PANEL_X + 18.0) * s, (y + 14.0) * s, 11.0 * s, color, text_w);
+                draw_check(pm, CAL_PANEL_X * s, (y + 7.0) * s, 12.0 * s, task.done, a);
+                let color = if task.done { [106, 114, 120, a] } else { white };
+                let time = task.due.map(|due| split_clock(due, now, localtime::Zone::System, self.settings.clock_24h, task.done));
+                // Without a time the text sits in the middle of the row; it makes room for the buttons under the mouse.
+                let text_y = y + if time.is_some() { 11.5 } else { 16.5 };
+                let text_w = (CAL_PANEL_W - 18.0 - 34.0 * hot) * s;
+                draw_text(pm, font, &task.text, (CAL_PANEL_X + 18.0) * s, text_y * s, 11.0 * s, color, text_w);
                 if task.done {
                     let w = text_width(font, &task.text, 11.0 * s).min(text_w);
-                    fill_rect(pm, (CAL_PANEL_X + 18.0) * s, (y + 10.5) * s, w, 1.2 * s, color);
+                    fill_rect(pm, (CAL_PANEL_X + 18.0) * s, (text_y - 3.5) * s, w, 1.2 * s, color);
                 }
                 if let Some((label, overdue)) = &time {
-                    let c = if *overdue { [255, 130, 120, a] } else { [255, 214, 140, a] };
-                    draw_text(pm, font, label, (CAL_PANEL_X + CAL_PANEL_W - 32.0) * s - label_w, (y + 14.0) * s, 9.0 * s, c, 80.0 * s);
+                    draw_text(pm, font, label, (CAL_PANEL_X + 18.0) * s, (y + 22.0) * s, 9.0 * s, if *overdue { [255, 130, 120, a] } else { grey }, 60.0 * s);
                 }
-                let over_remove = self.hot_t((CAL_PANEL_X + CAL_PANEL_W - 22.0, y, 30.0, CAL_ROW_H), s);
-                let over_edit = (hot - over_remove).max(0.0);
-                draw_pencil(pm, (CAL_PANEL_X + CAL_PANEL_W - 24.0) * s, (y + 10.0) * s, s * 0.85, pick(white, [120, 120, 130, a], over_edit));
-                draw_text_centered(pm, font, "\u{00D7}", (CAL_PANEL_X + CAL_PANEL_W - 6.0) * s, (y + 15.0) * s, 13.0 * s, pick([255, 120, 110, a], grey, over_remove), 14.0 * s);
+                if hot > 0.01 {
+                    let dim = |c: [u8; 4]| [c[0], c[1], c[2], (c[3] as f32 * hot) as u8];
+                    let over_remove = self.hot_t((CAL_PANEL_X + CAL_PANEL_W - 16.0, y, 22.0, CAL_ROW_H), s);
+                    let over_edit = (hot - over_remove).max(0.0);
+                    draw_pencil(pm, (CAL_PANEL_X + CAL_PANEL_W - 24.0) * s, (y + 13.0) * s, s * 0.85, dim(pick(white, [106, 114, 120, a], over_edit)));
+                    draw_text_centered(
+                        pm,
+                        font,
+                        "\u{00D7}",
+                        (CAL_PANEL_X + CAL_PANEL_W - 7.0) * s,
+                        (y + 18.0) * s,
+                        13.0 * s,
+                        dim(pick([255, 120, 110, a], grey, over_remove)),
+                        14.0 * s,
+                    );
+                }
             });
         }
     }
@@ -285,31 +314,16 @@ impl App {
     /// The button that adds a task for the selected day.
     fn calendar_add_button(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let Some(font) = &self.font else { return };
-        let a = (alpha * 255.0) as u8;
-        let white = [255, 255, 255, a];
-        let rgb = self.accent(View::Calendar);
-        // Add a task for this day.
-        let add = CAL_ADD;
-        let hot = self.hot_t(add, s);
-        let (x, y, w, h) = add;
+        let heading = self.heading_font().unwrap_or(font);
+        let hot = self.hot_t(CAL_ADD, s);
+        let (x, y, w, h) = CAL_ADD;
+        let at = (x * s, y * s, w * s, h * s);
         if theme::is_glass() {
-            // A pill of glass in the tab's colour.
-            gfx::glass_piece(pm, x * s, y * s, w * s, h * s, h * s / 2.0, alpha * pick(1.1, 0.8, hot), Some(rgb), s);
+            gfx::glass_piece(pm, at.0, at.1, at.2, at.3, at.3 / 2.0, alpha * pick(1.1, 0.8, hot), Some(constellation::LIGHT), s);
         } else {
-            gfx::gradient_rounded(
-                pm,
-                x * s,
-                y * s,
-                w * s,
-                h * s,
-                h * s / 2.0,
-                [rgb[0], rgb[1], rgb[2], (alpha * pick(90.0, 56.0, hot)) as u8],
-                [rgb[0], rgb[1], rgb[2], (alpha * pick(56.0, 28.0, hot)) as u8],
-                false,
-            );
-            gfx::stroke_rounded(pm, x * s + 0.5 * s, y * s + 0.5 * s, w * s - s, h * s - s, h * s / 2.0, s, [rgb[0], rgb[1], rgb[2], (alpha * 100.0) as u8]);
+            draw_pill(pm, at, at.3 / 2.0, s, hot, alpha);
         }
-        draw_text_centered(pm, font, "+  Add task", (x + w / 2.0) * s, (y + 13.0) * s, 11.0 * s, white, (w - 16.0) * s);
+        draw_text_centered(pm, heading, "Add task", (x + w / 2.0) * s, (y + 14.0) * s, 11.0 * s, constellation::ink(alpha), (w - 16.0) * s);
     }
 
     /// A click in the Calendar view. (`cx`, `cy`) is the spot in the view's own coordinates.
@@ -346,14 +360,34 @@ impl App {
                 return;
             }
             let Some(&idx) = self.todo.on_day(self.cal.selected).get(row as usize) else { return };
-            if cx <= CAL_PANEL_X + 18.0 {
+            if cx <= CAL_PANEL_X + 16.0 {
                 self.todo.toggle(idx);
-            } else if cx >= CAL_PANEL_X + CAL_PANEL_W - 22.0 {
+            } else if cx >= CAL_PANEL_X + CAL_PANEL_W - 16.0 {
                 self.todo.remove(idx);
             } else {
                 self.start_editing(Some(idx));
             }
         }
         self.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ring_shows_how_much_of_the_day_is_gone() {
+        assert_eq!(day_gone(10, 10, 720), 0.5);
+        assert_eq!(day_gone(9, 10, 720), 1.0);
+        assert_eq!(day_gone(11, 10, 720), 0.0);
+    }
+
+    #[test]
+    fn the_month_the_ring_and_the_tasks_do_not_overlap() {
+        let (cx, cy, r) = CAL_RING;
+        assert!(CAL_GRID.0 + 7.0 * CAL_CELL.0 < cx - r - 4.0 && cx + r + 6.0 < CAL_PANEL_X - 4.0);
+        assert!(CAL_PANEL_X + CAL_PANEL_W + 4.0 <= EXPANDED.0 as f32 - 8.0);
+        assert!(cy - r > TAB_SHIFT && CAL_ROWS_Y + CAL_ROW_H * CAL_VISIBLE as f32 <= CAL_ADD.1);
     }
 }

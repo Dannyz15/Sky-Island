@@ -5,14 +5,17 @@ use crate::*;
 /// Keys for the animated values that are not tied to a rectangle (see `motion::Glows`).
 const KEY_PLAYER_PLAY: u64 = 0x4000_0000_0000_0001;
 
-const KEY_BAR: u64 = 0x4000_0000_0000_0003;
+const KEY_RING: u64 = 0x4000_0000_0000_0003;
+
+const KEY_POWER: u64 = 0x4000_0000_0000_0004;
 
 const KEY_LYRIC_SYNC: u64 = 0x4000_0000_0000_0005;
 
-// Expanded layout, in logical pixels.
-const CTRL_Y: f32 = 142.0;
-
+/// How far from the middle of a control a click still counts, in logical pixels.
 const CTRL_R: f32 = 16.0;
+
+/// How far above and below the stars of the song the mouse still takes hold of them.
+const LINE_GRAB: f32 = 6.0;
 
 /// The Sync button that appears over the lyrics after they were scrolled away from the music.
 const SYNC_RECT: (f32, f32, f32, f32) = (LYRIC_X + LYRIC_W - 62.0, 26.0, 62.0, 20.0);
@@ -115,15 +118,18 @@ pub(crate) fn art_tint(rgba: &[u8]) -> [u8; 3] {
     [mix(lifted[0], 200), mix(lifted[1], 200), mix(lifted[2], 212)]
 }
 
-/// Where the parts of the player sit. `t` is how far the lyrics have opened (0 closed, 1 open): the
-/// player slides into a narrower column on the left to make room for them.
+/// Where the parts of the player sit, in logical pixels. `t` is how far the lyrics have opened (0 closed, 1 open): the
+/// cover gets smaller and the controls move to the left to make room for them.
 pub(crate) struct PlayerGeo {
-    art: (f32, f32, f32), // x, y, size
+    cover: (f32, f32, f32),     // middle, radius
+    line: (f32, f32, f32, f32), // the song's stars: left, middle height, width, how far they go up and down
     text_x: f32,
-    left: f32,
     right: f32,
-    bar: (f32, f32, f32), // x, y, width
-    ctrl_x: [f32; 4],     // lyrics, previous, play/pause, next
+    title: (f32, f32), // baseline, text size
+    sub_y: f32,
+    ctrl_y: f32,
+    ctrl_x: [f32; 4], // lyrics, previous, play/pause, next
+    vol_x: f32,
 }
 
 /// The volume control at the right end of the row of controls: a speaker (press it to mute) and, when there is room,
@@ -157,17 +163,43 @@ impl Default for Art {
 
 impl PlayerGeo {
     pub(crate) fn volume(&self) -> VolumeGeo {
-        let icon_x = self.ctrl_x[2] + 100.0;
-        let track_x = icon_x + 16.0;
+        let track_x = self.vol_x + 16.0;
         let room = self.right - track_x;
-        VolumeGeo { icon_x, track_x, track_w: if room >= 36.0 { room } else { 0.0 } }
+        VolumeGeo { icon_x: self.vol_x, track_x, track_w: if room >= 36.0 { room } else { 0.0 } }
+    }
+
+    /// Whether a spot is on the song's stars, where a press jumps in the song.
+    fn on_line(&self, cx: f32, cy: f32) -> bool {
+        let (x, y, w, reach) = self.line;
+        cx >= x - 6.0 && cx <= x + w + 6.0 && (cy - y).abs() <= reach + LINE_GRAB
     }
 }
 
 pub(crate) fn player_geo(t: f32) -> PlayerGeo {
-    let right = 396.0 + (264.0 - 396.0) * t;
-    let mid = (24.0 + right) / 2.0;
-    PlayerGeo { art: (24.0, 30.0, 64.0), text_x: 104.0, left: 24.0, right, bar: (64.0, 106.0, right - 104.0), ctrl_x: [mid - 100.0, mid - 50.0, mid, mid + 50.0] }
+    let at = |closed: f32, open: f32| closed + (open - closed) * t;
+    PlayerGeo {
+        cover: (at(80.0, 60.0), at(92.0, 62.0), at(47.0, 28.0)),
+        line: (at(154.0, 34.0), at(99.0, 109.0), at(238.0, 226.0), at(10.0, 7.0)),
+        text_x: at(150.0, 104.0),
+        right: at(396.0, 264.0),
+        title: (at(58.0, 60.0), at(33.0, 22.0)),
+        sub_y: at(77.0, 78.0),
+        ctrl_y: at(138.0, 143.0),
+        ctrl_x: [at(306.0, 196.0), at(162.0, 40.0), at(205.0, 88.0), at(248.0, 136.0)],
+        vol_x: at(338.0, 240.0),
+    }
+}
+
+/// A time in the song without a leading nought: 1:15, not 01:15.
+fn short_time(d: Duration) -> String {
+    let text = fmt_time(d);
+    text.strip_prefix('0').map(str::to_string).unwrap_or(text)
+}
+
+/// The biggest size up to `px` at which `text` fits in `max_w`, but not smaller than `least`.
+fn px_to_fit(font: &Font, text: &str, px: f32, least: f32, max_w: f32) -> f32 {
+    let w = text_width(font, text, px);
+    if w <= max_w { px } else { (px * max_w / w).max(least.min(px)) }
 }
 
 /// The Music view's volume slider: the volume of the default output device and whether it is muted, as last heard
@@ -271,7 +303,6 @@ impl App {
         lines.iter().rposition(|l| l.at <= pos)
     }
 
-    /// The song position under a cursor x (logical pixels), clamped to the ends of the bar.
     /// Whether the mouse is over the volume control (the speaker or its slider), in the Music view.
     pub(crate) fn over_volume(&self) -> bool {
         if !matches!(self.view, View::Player | View::Lyrics) {
@@ -281,7 +312,7 @@ impl App {
         let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
         let vol = self.geo().volume();
         let right = if vol.track_w > 0.0 { vol.track_x + vol.track_w + 6.0 } else { vol.icon_x + CTRL_R };
-        cx >= vol.icon_x - CTRL_R && cx <= right && (cy - CTRL_Y).abs() <= 16.0
+        cx >= vol.icon_x - CTRL_R && cx <= right && (cy - self.geo().ctrl_y).abs() <= 16.0
     }
 
     /// Set the volume from where the mouse is on the slider (`cx` in the view's coordinates).
@@ -297,10 +328,10 @@ impl App {
         self.request_redraw();
     }
 
+    /// The song position the mouse points at on the line of stars.
     pub(crate) fn scrub_at(&self, cx: f32) -> Duration {
-        let (bx, _, bw) = self.geo().bar;
-        let frac = ((cx - bx) / bw).clamp(0.0, 1.0);
-        self.media.duration.mul_f32(frac)
+        let (x, _, w, _) = self.geo().line;
+        self.media.duration.mul_f32(((cx - x) / w).clamp(0.0, 1.0))
     }
 
     /// Lay out the visible lyric lines around the middle of the view, wrapped, in logical pixels.
@@ -364,50 +395,6 @@ impl App {
         items
     }
 
-    fn draw_art(&self, pm: &mut Pixmap, rect: (f32, f32, f32), s: f32, alpha: f32) {
-        let (ax, ay, asz) = rect;
-        let radius = (asz * 0.16).min(10.0);
-        let [ar, ag, ab] = self.art.tint;
-        if asz > 40.0 {
-            // The cover's colour spreads softly behind it.
-            gfx::glow(pm, (ax + asz / 2.0) * s, (ay + asz / 2.0) * s, asz * 0.95 * s, [ar, ag, ab, (alpha * 52.0) as u8], None);
-            gfx::soft_shadow(pm, ax * s, ay * s, asz * s, asz * s, radius * s, 7.0 * s, (alpha * 110.0) as u8);
-        }
-        let Some(shape) = gfx::rounded_path(ax * s, ay * s, asz * s, asz * s, radius * s) else { return };
-        match (&self.media.art, gfx::mask_of(pm.width(), pm.height(), &shape)) {
-            (Some(rgba), Some(mask)) => {
-                let n = media::art_size();
-                if let Some(mut art) = Pixmap::new(n, n) {
-                    for (dst, px) in art.pixels_mut().iter_mut().zip(rgba.as_chunks::<4>().0) {
-                        *dst = tiny_skia::ColorU8::from_rgba(px[0], px[1], px[2], 255).premultiply();
-                    }
-                    let scale = asz * s / n as f32;
-                    let paint = PixmapPaint { opacity: alpha, quality: FilterQuality::Bilinear, ..Default::default() };
-                    let at = Transform::from_scale(scale, scale).post_translate(ax * s, ay * s);
-                    pm.draw_pixmap(0, 0, art.as_ref(), &paint, at, Some(&mask));
-                }
-            }
-            _ => {
-                // No cover: a soft tile with a note on it (a tile of glass with the glass looks).
-                if theme::is_glass() {
-                    gfx::glass_piece(pm, ax * s, ay * s, asz * s, asz * s, radius * s, alpha * 1.6, None, s);
-                } else {
-                    let (top, bottom) = ([58, 58, 68, (alpha * 255.0) as u8], [30, 30, 38, (alpha * 255.0) as u8]);
-                    gfx::gradient_rounded(pm, ax * s, ay * s, asz * s, asz * s, radius * s, top, bottom, false);
-                }
-                let note = [150, 150, 165, (alpha * 255.0) as u8];
-                draw_tab_icon(pm, View::Player, (ax + asz / 2.0) * s, (ay + asz / 2.0) * s, s * (asz / 40.0).clamp(0.6, 1.8), note);
-            }
-        }
-        if theme::is_glass() {
-            // The cover sits under a pane of glass: a soft shine across its top and a bright rim.
-            gfx::gradient_rounded(pm, ax * s, ay * s, asz * s, asz * s * 0.5, radius * s, [255, 255, 255, (alpha * 46.0) as u8], [255, 255, 255, 0], false);
-            gfx::glass_rim(pm, ax * s, ay * s, asz * s, asz * s, radius * s, 1.2 * s, alpha * 1.5);
-        } else {
-            gfx::stroke_rounded(pm, ax * s, ay * s, asz * s, asz * s, radius * s, 1.0 * s, [255, 255, 255, (alpha * 26.0) as u8]);
-        }
-    }
-
     /// The lyrics to the right of the player: the line being sung is large and bright, the rest fade away.
     /// `dx` pushes the panel to the right, which is how it slides in while the notch widens.
     fn draw_lyric_panel(&self, pm: &mut Pixmap, s: f32, alpha: f32, dx: f32) {
@@ -431,7 +418,7 @@ impl App {
                     if it.current {
                         // The line being sung is warmed with the cover's colour, and still shows when the
                         // lyrics were scrolled away from it.
-                        let [ar, ag, ab] = self.accent(View::Lyrics);
+                        let [ar, ag, ab] = constellation::LIGHT;
                         let warmth = if it.near < 0.5 { 0.22 } else { 0.55 };
                         color = gfx::mix(color, [ar, ag, ab, (a as f32 * strength.max(0.75) * fade) as u8], warmth);
                     }
@@ -465,7 +452,7 @@ impl App {
         let hot = self.hot_t(r, s);
         let k = alpha * show;
         let a = (k * 255.0) as u8;
-        let [ar, ag, ab] = self.accent(View::Lyrics);
+        let [ar, ag, ab] = constellation::LIGHT;
         let (x, y, w, h) = (r.0 * s, r.1 * s, r.2 * s, r.3 * s);
         // A soft backing so the button stays readable over the lines behind it.
         fill_rounded(pm, x - 3.0 * s, y - 3.0 * s, w + 6.0 * s, h + 6.0 * s, (h + 6.0 * s) / 2.0, [0, 0, 0, (k * 120.0) as u8]);
@@ -481,14 +468,13 @@ impl App {
 
     pub(crate) fn draw_player(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let a = (alpha * 255.0) as u8;
-        let rgb = self.accent(View::Player);
-        let accent = [rgb[0], rgb[1], rgb[2], a];
         let white = [255, 255, 255, a];
-        let grey = [165, 165, 175, a];
+        let grey = [146, 154, 160, a];
         let open = self.spring.view_t.clamp(0.0, 1.0) as f32;
         let geo = self.geo();
+        let has_song = self.media.has_session && !self.media.title.is_empty();
 
-        let (title, sub) = if self.media.has_session && !self.media.title.is_empty() {
+        let (title, sub) = if has_song {
             let sub = if self.media.album.is_empty() { self.media.artist.clone() } else { format!("{} \u{b7} {}", self.media.artist, self.media.album) };
             (self.media.title.as_str(), sub)
         } else {
@@ -502,126 +488,129 @@ impl App {
             self.draw_lyric_panel(pm, s, alpha * reveal, (1.0 - reveal) * 28.0);
         }
 
+        // The round cover, and the song as a line of stars that light up one by one. The light is dimmer while the song is
+        // paused, and the big star grows while the mouse is on the line (it can be dragged to jump in the song).
+        let (mx, my) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let can_jump = has_song && self.media.can_seek && !self.media.duration.is_zero();
+        let over = can_jump && self.pointer.hovered && self.spring.progress >= 0.9 && geo.on_line(mx, my);
+        let grow = self.glows.follow(KEY_RING, if over || self.play.scrub.is_some() { 1.0 } else { 0.0 }, 30.0, 0.8).clamp(0.0, 1.0) as f32;
+        let power = if !has_song {
+            0.3
+        } else if self.media.playing {
+            1.0
+        } else {
+            0.45
+        };
+        let power = self.glows.follow(KEY_POWER, power, 9.0, 1.0).clamp(0.0, 1.0) as f32;
+        let (lx, ly, lw, reach) = geo.line;
+        let line = stars::StarLine { x: lx * s, y: ly * s, w: lw * s, reach: reach * s, stars: 10 };
+        let done = if has_song { self.song_done() } else { 0.0 };
+        line.draw(pm, self.song_seed(), done, power, s, if has_song { (8.5 + 2.5 * grow) * s } else { 0.0 }, alpha);
+        let (rx, ry, rr) = geo.cover;
         self.fade_in_track(pm, s, |pm| {
-            self.draw_art(pm, geo.art, s, alpha);
-            if let Some(font) = &self.font {
-                let heading = self.heading_font().unwrap_or(font);
-                let max_w = (geo.right - geo.text_x) * s;
-                draw_text(pm, heading, title, geo.text_x * s, 56.0 * s, 17.0 * s, white, max_w);
-                draw_text(pm, font, &sub, geo.text_x * s, 78.0 * s, 13.0 * s, gfx::mix(grey, accent, 0.4), max_w);
-            }
+            self.draw_round_cover(pm, (rx * s, ry * s, rr * s), s, alpha);
         });
 
-        let (bx, by, bw) = geo.bar;
         if let Some(font) = &self.font {
-            // Time played on the left of the bar, time left on the right.
-            let pos = fmt_time(self.position());
-            let left = format!("-{}", fmt_time(self.media.duration.saturating_sub(self.position())));
-            let base = (by + 5.5) * s;
-            draw_text(pm, font, &pos, geo.left * s, base, 10.0 * s, grey, 42.0 * s);
-            let left_w = text_width(font, &left, 10.0 * s);
-            draw_text(pm, font, &left, geo.right * s - left_w, base, 10.0 * s, grey, 46.0 * s);
+            let heading = self.heading_font().unwrap_or(font);
+            let max_w = (geo.right - geo.text_x) * s;
+            // The time stands at the right end of the artist's line.
+            let timed = has_song && !self.media.duration.is_zero();
+            let (at, of, px) = (short_time(self.position()), format!("of {}", short_time(self.media.duration)), 12.0 * s);
+            let of_w = text_width(font, &of, px);
+            let time_w = if timed { text_width(heading, &at, px) + of_w + 14.0 * s } else { 0.0 };
+            self.fade_in_track(pm, s, |pm| {
+                let face = self.display_font(title).unwrap_or(heading);
+                let px = px_to_fit(face, title, geo.title.1 * s, 18.0 * s, max_w);
+                draw_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w);
+                draw_text(pm, font, &sub, geo.text_x * s, geo.sub_y * s, 13.0 * s, grey, max_w - time_w);
+            });
+            if timed {
+                let end = geo.right * s;
+                draw_text(pm, font, &of, end - of_w, geo.sub_y * s, px, grey, max_w);
+                draw_text(pm, heading, &at, end - time_w + 10.0 * s, geo.sub_y * s, px, constellation::ink(alpha), max_w);
+            }
         }
 
-        // Progress bar: a rounded track, a filled part shaded with the cover's colour, and a knob.
-        let grab = self.hot((bx - 4.0, by - 9.0, bw + 8.0, 21.0), s) || self.play.scrub.is_some();
-        let grow = self.glows.follow(KEY_BAR, if grab { 1.0 } else { 0.0 }, 30.0, 0.8).clamp(0.0, 1.0) as f32;
-        let bh = 5.0 + 2.0 * grow;
-        let ty = by + 2.0 - bh / 2.0;
-        fill_rounded(pm, bx * s, ty * s, bw * s, bh * s, bh * s / 2.0, [255, 255, 255, (alpha * 30.0) as u8]);
-        let frac = if self.media.duration.is_zero() { 0.0 } else { (self.position().as_secs_f32() / self.media.duration.as_secs_f32()).clamp(0.0, 1.0) };
-        if frac > 0.0 {
-            let fill_w = (bw * frac).max(bh);
-            gfx::gradient_rounded(pm, bx * s, ty * s, fill_w * s, bh * s, bh * s / 2.0, gfx::mix(accent, white, 0.15), gfx::mix(accent, white, 0.7), true);
-            let knob_x = (bx + fill_w - bh / 2.0) * s;
-            gfx::glow(pm, knob_x, (by + 2.0) * s, (12.0 + 5.0 * grow) * s, [rgb[0], rgb[1], rgb[2], (alpha * (90.0 + 50.0 * grow)) as u8], None);
-            fill_circle(pm, knob_x, (by + 2.0) * s, (4.0 + 2.0 * grow) * s, white);
-        }
+        self.draw_player_controls(pm, s, alpha, &geo, open);
+    }
 
-        // Transport controls: the lyrics button, then previous, a glowing round play button, and next.
-        let py = CTRL_Y * s;
+    /// Previous, play and next, the lyrics button and the volume.
+    fn draw_player_controls(&self, pm: &mut Pixmap, s: f32, alpha: f32, geo: &PlayerGeo, open: f32) {
+        let a = (alpha * 255.0) as u8;
+        let (white, grey, dim) = ([255, 255, 255, a], [146, 154, 160, a], [80, 86, 90, a]);
+        let (cy, py) = (geo.ctrl_y, geo.ctrl_y * s);
         let [lyrics_x, prev_x, play_x, next_x] = geo.ctrl_x;
-        for (i, x) in [lyrics_x, prev_x, next_x].into_iter().enumerate() {
-            let enabled = i != 2 || self.media.next_enabled;
-            let glow = if enabled { self.hot_t((x - 18.0, CTRL_Y - 18.0, 36.0, 36.0), s) } else { 0.0 };
+        let vol = geo.volume();
+        // A soft circle comes up behind the button the mouse is on.
+        let behind = |pm: &mut Pixmap, x: f32, enabled: bool| -> f32 {
+            let glow = if enabled { self.hot_t((x - 16.0, cy - 16.0, 32.0, 32.0), s) } else { 0.0 };
             if glow > 0.01 {
                 if theme::is_glass() {
-                    gfx::glass_piece(pm, (x - 18.0) * s, py - 18.0 * s, 36.0 * s, 36.0 * s, 18.0 * s, alpha * glow * 1.3, None, s);
+                    gfx::glass_piece(pm, (x - 16.0) * s, py - 16.0 * s, 32.0 * s, 32.0 * s, 16.0 * s, alpha * glow * 1.3, None, s);
                 } else {
-                    fill_circle(pm, x * s, py, 18.0 * s, [255, 255, 255, (alpha * 24.0 * glow) as u8]);
+                    fill_circle(pm, x * s, py, 16.0 * s, [255, 255, 255, (alpha * 26.0 * glow) as u8]);
                 }
             }
-        }
+            glow
+        };
+        behind(pm, prev_x, true);
+        behind(pm, next_x, self.media.next_enabled);
+        behind(pm, lyrics_x, true);
+        let icon_hot = behind(pm, vol.icon_x, true);
+
         // The lyrics button is lit while the lyrics are open.
         if open > 0.01 {
-            if theme::is_glass() {
-                gfx::glass_piece(pm, (lyrics_x - 16.0) * s, py - 16.0 * s, 32.0 * s, 32.0 * s, 16.0 * s, alpha * open, Some(rgb), s);
-            } else {
-                fill_circle(pm, lyrics_x * s, py, 16.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * open * 70.0) as u8]);
-            }
+            fill_circle(pm, lyrics_x * s, py, 14.0 * s, constellation::tone(constellation::LIGHT, alpha * open * 0.24));
         }
-        draw_lyrics_icon(pm, lyrics_x * s, py, s, gfx::mix(grey, white, open));
+        draw_lyrics_icon(pm, lyrics_x * s, py, s, gfx::mix(grey, constellation::tone(constellation::LIGHT, alpha), open));
+
         // The volume of the speakers: a speaker that mutes, and a slider.
-        let vol = geo.volume();
         let (percent, muted) = self.volume.level.unwrap_or((0, false));
-        let icon_hot = self.hot_t((vol.icon_x - 18.0, CTRL_Y - 18.0, 36.0, 36.0), s);
-        if icon_hot > 0.01 {
-            if theme::is_glass() {
-                gfx::glass_piece(pm, (vol.icon_x - 18.0) * s, py - 18.0 * s, 36.0 * s, 36.0 * s, 18.0 * s, alpha * icon_hot * 1.3, None, s);
-            } else {
-                fill_circle(pm, vol.icon_x * s, py, 18.0 * s, [255, 255, 255, (alpha * 24.0 * icon_hot) as u8]);
-            }
-        }
         let speaker = if muted || self.volume.level.is_none() { grey } else { gfx::mix(grey, white, 0.5 + 0.5 * icon_hot) };
         draw_speaker(pm, vol.icon_x * s, py, s * 0.8, speaker, muted);
         if vol.track_w > 0.0 {
             let shown = if muted { 0.0 } else { percent as f32 / 100.0 };
-            let over = self.hot_t((vol.track_x - 4.0, CTRL_Y - 12.0, vol.track_w + 8.0, 24.0), s);
-            draw_bar(pm, vol.track_x * s, py, vol.track_w * s, shown, accent, s * (0.8 + 0.2 * over), a);
+            let over = self.hot_t((vol.track_x - 4.0, cy - 12.0, vol.track_w + 8.0, 24.0), s);
+            draw_bar(pm, vol.track_x * s, py, vol.track_w * s, shown, constellation::tone(constellation::LIGHT, alpha), s * (0.8 + 0.2 * over), a);
             if over > 0.01 || self.volume.drag {
                 fill_circle(pm, (vol.track_x + vol.track_w * shown) * s, py, 4.5 * s, white);
             }
         }
-        let dim = [90, 90, 98, a];
+
         draw_prev(pm, prev_x * s, py, s, white);
         draw_next(pm, next_x * s, py, s, if self.media.next_enabled { white } else { dim });
-        let play = self.hot_t((play_x - 22.0, CTRL_Y - 22.0, 44.0, 44.0), s);
-        gfx::glow(pm, play_x * s, py, 34.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 56.0) as u8], None);
-        let radius = (pick(21.0, 19.5, play)) * s;
-        gfx::gradient_circle(pm, play_x * s, py, radius, white, [214, 214, 226, a]);
-        if theme::is_glass() {
-            // A pearl of glass: its rim catches the light.
-            gfx::glass_rim(pm, play_x * s - radius, py - radius, radius * 2.0, radius * 2.0, radius, 1.3 * s, alpha * 1.6);
-        }
+        let play = self.hot_t((play_x - 20.0, cy - 20.0, 40.0, 40.0), s);
+        let radius = 18.0 * s;
+        draw_big_button(pm, play_x * s, py, radius, play, alpha);
         let pause = self.glows.follow(KEY_PLAYER_PLAY, if self.media.playing { 1.0 } else { 0.0 }, 30.0, 0.85) as f32;
-        draw_play_pause(pm, play_x * s, py, s * 0.82, [12, 12, 16, a], pause);
+        draw_play_pause(pm, play_x * s, py, s * 0.78, white, pause);
     }
 
     /// A click in the Music view, with or without the lyrics. (`cx`, `cy`) is the spot in the view's own coordinates.
     pub(crate) fn click_player(&mut self, cx: f32, cy: f32) {
         let geo = self.geo();
-        // Press on the bar (a taller target than the thin line) and drag to jump in the song.
-        let (bx, by, bw) = geo.bar;
-        if !self.media.duration.is_zero() && self.media.can_seek && self.play.handle.is_some() && cx >= bx - 6.0 && cx <= bx + bw + 6.0 && (by - 9.0..=by + 12.0).contains(&cy) {
+        // Press on the song's stars and drag along them to jump in the song.
+        if !self.media.duration.is_zero() && self.media.can_seek && self.play.handle.is_some() && geo.on_line(cx, cy) {
             self.play.scrub = Some(self.scrub_at(cx));
             self.request_redraw();
             return;
         }
         // The volume: the speaker mutes, and the slider is pressed and dragged to set the level.
         let vol = geo.volume();
-        if (cx - vol.icon_x).hypot(cy - CTRL_Y) <= CTRL_R {
+        if (cx - vol.icon_x).hypot(cy - geo.ctrl_y) <= CTRL_R {
             if self.volume.level.is_some() {
                 sys::toggle_mute();
             }
             return;
         }
-        if vol.track_w > 0.0 && cx >= vol.track_x - 6.0 && cx <= vol.track_x + vol.track_w + 6.0 && (cy - CTRL_Y).abs() <= 12.0 {
+        if vol.track_w > 0.0 && cx >= vol.track_x - 6.0 && cx <= vol.track_x + vol.track_w + 6.0 && (cy - geo.ctrl_y).abs() <= 12.0 {
             self.volume.drag = true;
             self.set_volume_at(cx);
             return;
         }
         // The speech-bubble button opens and closes the lyrics.
-        if (cx - geo.ctrl_x[0]).hypot(cy - CTRL_Y) <= CTRL_R {
+        if (cx - geo.ctrl_x[0]).hypot(cy - geo.ctrl_y) <= CTRL_R {
             self.view = if self.view == View::Lyrics { View::Player } else { View::Lyrics };
             if self.view == View::Lyrics {
                 // Opening: start on the line being sung, not wherever it was left.
@@ -635,7 +624,7 @@ impl App {
         }
         if let Some(handle) = &self.play.handle {
             for (i, x) in geo.ctrl_x[1..].iter().enumerate() {
-                if (cx - x).hypot(cy - CTRL_Y) <= CTRL_R {
+                if (cx - x).hypot(cy - geo.ctrl_y) <= CTRL_R {
                     handle.send(match i {
                         0 => Command::Previous,
                         1 => Command::TogglePlay,
@@ -679,6 +668,35 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_parts_of_the_player_keep_clear_of_each_other_and_of_the_tabs() {
+        for step in [0.0, 1.0] {
+            let geo = player_geo(step);
+            let (x, y, r) = geo.cover;
+            let bottom = EXPANDED.1 as f32 + TAB_SHIFT - TAB_BOTTOM;
+            assert!(y + r + 6.0 <= bottom, "the cover is above the tabs");
+            assert!(y - r - 6.0 >= TAB_SHIFT && x - r - 6.0 >= 10.0, "and inside the notch");
+            assert!(geo.text_x > x + r + 8.0, "the text is beside the cover");
+            let (lx, ly, lw, reach) = geo.line;
+            assert!(lx + lw <= geo.right && ly - reach >= geo.sub_y + 6.0, "the stars are under the text and as wide as it at most");
+            assert!(lx > x + r + 8.0 || ly - reach > y + r + 6.0, "and clear of the cover");
+            let mut xs = geo.ctrl_x.to_vec();
+            xs.push(geo.volume().icon_x);
+            xs.sort_by(f32::total_cmp);
+            assert!(xs.windows(2).all(|w| w[1] - w[0] >= 2.0 * CTRL_R), "no two buttons share a spot: {xs:?}");
+            assert!(xs.iter().all(|&c| !geo.on_line(c, geo.ctrl_y - CTRL_R)), "no button is on the stars");
+        }
+        assert!(player_geo(0.0).volume().track_w > 0.0, "room for the volume slider");
+        assert_eq!(player_geo(1.0).volume().track_w, 0.0, "only the speaker beside the lyrics");
+    }
+
+    #[test]
+    fn times_have_no_leading_nought() {
+        assert_eq!(short_time(Duration::from_secs(75)), "1:15");
+        assert_eq!(short_time(Duration::from_secs(5)), "0:05");
+        assert_eq!(short_time(Duration::from_secs(754)), "12:34");
+    }
 
     #[test]
     fn lyric_lines_shrink_and_fade_with_distance_from_the_middle() {

@@ -118,8 +118,6 @@ impl App {
             canvas: None,
             backdrop: None,
             page_back: None,
-            glow_mask: None,
-            tinted: None,
             layer_back: None,
             layer: None,
         });

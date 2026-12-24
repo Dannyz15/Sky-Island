@@ -126,7 +126,7 @@ impl App {
         let state = state.keep_timeline(&self.media, self.position(), self.play.seeked);
         // Windows is slow to be listened to the first time, so once a song plays (and the bars would follow it)
         // that is done at once, before the closed notch shows the bars.
-        if state.playing && self.settings.closed_music && self.settings.closed_bars && self.settings.closed_sound {
+        if state.playing && self.settings.closed_music && self.light_moves() && self.settings.closed_sound {
             loopback::warm();
         }
         let key = format!("{}|{}", state.title, state.artist);

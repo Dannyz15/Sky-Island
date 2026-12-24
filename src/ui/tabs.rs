@@ -167,8 +167,8 @@ impl App {
         over_bar || matches!(self.view, View::Player | View::Water | View::Weather | View::Prayer | View::Stats | View::Calendar)
     }
 
-    /// The tab bar: a dark pill with a round button for each tab. A light circle slides to the open tab,
-    /// and the icons are grey, white on the open one.
+    /// The tab bar: a round button for each tab. A patch of blue light slides to the open tab, and the icons are grey,
+    /// white on the open one. The glass looks have a pill of glass behind them and a lens instead of the disc.
     pub(crate) fn draw_tabs(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let a = (alpha * 255.0) as u8;
         let tabs = self.visible_tabs();
@@ -182,9 +182,6 @@ impl App {
         let glass = theme::is_glass();
         if glass {
             gfx::glass_piece(pm, px, py, pw, ph, ph / 2.0, alpha * 0.8, None, s);
-        } else {
-            fill_rounded(pm, px, py, pw, ph, ph / 2.0, [255, 255, 255, (alpha * 13.0) as u8]);
-            gfx::stroke_rounded(pm, px + 0.5 * s, py + 0.5 * s, pw - s, ph - s, ph / 2.0, s, [255, 255, 255, (alpha * 12.0) as u8]);
         }
         if self.tab_target().is_some() {
             // The circle stretches a little in the direction it is moving, like a drop of liquid.
@@ -199,9 +196,8 @@ impl App {
                 let (lx, ly) = (cx - lw / 2.0, by - 2.0);
                 gfx::glass_piece(pm, lx * s, ly * s, lw * s, lh * s, lh * s / 2.0, alpha * 1.7, None, s);
             } else {
-                // A faint halo trails it, then the circle itself.
-                fill_rounded(pm, (cx - bw / 2.0 - 2.0) * s, (by - 2.0) * s, (bw + 4.0) * s, (bh + 4.0) * s, (bh + 4.0) * s / 2.0, [255, 255, 255, (alpha * 8.0) as u8]);
-                fill_rounded(pm, (cx - bw / 2.0) * s, by * s, bw * s, bh * s, bh * s / 2.0, [255, 255, 255, (alpha * 36.0) as u8]);
+                // A patch of blue starlight.
+                gfx::glow(pm, cx * s, (by + bh / 2.0) * s, (bw / 2.0 + 6.0) * s, constellation::tone(constellation::EMBER, alpha), None);
             }
         }
         for (i, (_, view)) in tabs.iter().enumerate() {
@@ -219,7 +215,7 @@ impl App {
                 }
             }
             // Grey icons, white on the open tab.
-            let color = gfx::mix([150, 150, 158, a], [255, 255, 255, a], near);
+            let color = gfx::mix([138, 145, 150, a], [255, 255, 255, a], near);
             let hover = self.hot_t((rect.0, rect.1 + TAB_SHIFT, rect.2, rect.3), s);
             // Under the glass lens the open tab's icon is magnified more.
             let lens = if glass { 0.28 } else { 0.14 };

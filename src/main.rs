@@ -162,6 +162,8 @@ struct App {
     font: Option<Font>,
     /// A semibold face for titles; falls back to `font`.
     bold: Option<Font>,
+    /// The elegant letters of big titles (Italiana, part of the app).
+    display: Option<Font>,
     media: MediaState,
     /// Playing a song: when its state was last read, the handle to control the player, where the bar is being dragged to, and whether Sky Island moved the song itself.
     play: ui::Playback,
@@ -278,6 +280,7 @@ impl App {
             surface: None,
             font: load_font(),
             bold: load_bold_font(),
+            display: load_display_font(),
             media: MediaState::default(),
             play: ui::Playback::default(),
             view: View::Player,
