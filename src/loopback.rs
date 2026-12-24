@@ -1,9 +1,9 @@
-//! The real loudness of the music, for the bars on the closed notch. Windows lets a program listen to the sound that is
+//! The real loudness of the music, for the light on the closed notch. Windows lets a program listen to the sound that is
 //! going to the speakers or the headphones (WASAPI "loopback"); this reads it, splits it into five bands of pitch with
 //! an FFT, and says how loud each band is. Nothing is recorded or sent anywhere: the samples are looked at as they come
 //! and thrown away, and the microphone is not used.
 //!
-//! It listens on a thread of its own, and only while the bars are being drawn (`listen` is asked for every frame of
+//! It listens on a thread of its own, and only while that light is being drawn (`listen` is asked for every frame of
 //! them). A moment after the last ask the thread closes the device and sleeps, so nothing runs while no song plays or
 //! while the notch is open.
 
@@ -24,7 +24,8 @@ use windows::Win32::Media::Audio::{
 #[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 
-/// How many bands (bars) there are.
+/// How many bands of pitch the loudness is measured in. ("Bars" below are the levels of these bands; the notch drew them as
+/// moving bars up to 1.6.1, and now its light follows the lowest ones.)
 pub const BANDS: usize = 5;
 
 /// The FFT looks at this many samples at a time (about 43 ms of sound) and at a new look every `HOP` samples.

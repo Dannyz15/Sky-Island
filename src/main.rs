@@ -210,7 +210,7 @@ struct App {
     last_minute: u32,
     quit: bool,
     last_ui_tick: Instant,
-    /// The closed notch's width for the album cover and bars while a song plays, and the bars' clock.
+    /// The closed notch's width for the constellation and the song's name while a song plays, and the clock of its light.
     music: ui::ClosedMusic,
     proxy: EventLoopProxy<UserEvent>,
     /// The song's cover colours: the tint taken from the cover and its glide, and the fade-in of a new track.

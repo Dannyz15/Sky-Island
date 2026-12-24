@@ -161,7 +161,7 @@ mod linux {
             let mut pos = 0usize;
             let hdr1 = parse_header(bytes, &mut pos)?;
             let skip_v1 = |count: usize, elem: usize| count.checked_mul(elem);
-            if matches!(hdr1.version, b'2' | b'3' | b'4') {
+            if matches!(hdr1.version, b'2'..=b'4') {
                 let v1_body = skip_v1(hdr1.timecnt, 5)?
                     .checked_add(skip_v1(hdr1.typecnt, 6)?)?
                     .checked_add(hdr1.charcnt)?

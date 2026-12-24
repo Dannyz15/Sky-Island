@@ -487,12 +487,12 @@ impl App {
         }
     }
 
-    /// The closed notch: its size, and the widening for the album cover and bars.
+    /// The closed notch: its size, and the widening for the constellation and the song's name.
     fn step_closed(&mut self, dt: f64, speed: f64, bounce: bool) {
         let tune = |omega: f64, zeta: f64| (omega * speed, if bounce { zeta } else { 1.0 });
         let closed_goal = self.closed_target();
         spring(&mut self.spring.closed_k, &mut self.spring.closed_v, closed_goal, dt, 24.0 * speed, 1.0);
-        // The closed notch widens for the album cover and the bars while a song plays, and goes back when it stops.
+        // The closed notch widens for the constellation and the song's name while a song plays, and goes back when it stops.
         let (omega, zeta) = tune(22.0, 0.85);
         let music_goal = self.music_target();
         spring(&mut self.music.k, &mut self.music.v, music_goal, dt, omega, zeta);

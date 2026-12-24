@@ -87,7 +87,9 @@ Every tab can be switched off in Settings > Tabs. Weather and Prayer need your c
 2. Run it. It installs for your user only.
 3. The notch appears at the top of the screen, and a tray icon appears near the clock.
 
-To update, run a newer setup, or use **Check for updates** in Settings > About. Your data is kept. To uninstall, use Windows Settings > Apps.
+There is also `Sky-Island-<version>.msi`, for people and companies that use Windows Installer packages. It installs for all users and needs an administrator. Use one or the other, not both.
+
+To update, run a newer setup (or .msi), or use **Check for updates** in Settings > About, which downloads the same kind you installed with. Your data is kept. To uninstall, use Windows Settings > Apps.
 
 ## Using it
 
@@ -214,7 +216,7 @@ cargo run --release
 
 To try a build without touching your own settings, shelf and to-do list, start it with another data folder: in a terminal run `set APPDATA=C:\temp\sky-test` and then the program. Its data goes in `C:\temp\sky-test\Sky-Island`, and it can run next to the copy you normally use.
 
-The version number is in two places that must match, `Cargo.toml` and `Packager.toml`; CI checks this. The app's update check only offers a release that has `Sky-Island-Setup-<version>.exe` attached.
+The version number is in two places that must match, `Cargo.toml` and `Packager.toml`; CI checks this. The app's update check offers `Sky-Island-Setup-<version>.exe`, or `Sky-Island-<version>.msi` to a copy that was installed with the .msi, so attach both to a release.
 
 ## License
 

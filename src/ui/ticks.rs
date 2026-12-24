@@ -173,7 +173,7 @@ impl App {
                 at(due);
             }
         }
-        // The bars on the closed notch move a few times a second while a song plays.
+        // The light on the closed notch moves a few times a second while a song plays.
         if self.bars_running() {
             let (tick, due) = (self.music_tick(), self.music.bars_at + self.music_tick());
             if now >= due {

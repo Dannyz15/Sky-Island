@@ -472,13 +472,15 @@ pub struct Settings {
     pub size: NotchSize,
     /// A smaller closed notch while nothing is playing.
     pub minimal: bool,
-    /// The album cover and moving bars on the closed notch while a song plays.
+    /// The small constellation and the song's name on the closed notch while a song plays.
     pub closed_music: bool,
-    /// The parts of it, each can be turned off: the moving bars, the turning of the record, the glowing line along the edge.
+    /// The moving bars of 1.6.1 and earlier. Nothing draws them now; the choice is only kept in the settings file.
     pub closed_bars: bool,
+    /// The light round the stars swells and fades with the song ("Pulsing light"; it was the turning of the record).
     pub closed_spin: bool,
+    /// The glowing line along the edge of the notch ("Edge glow").
     pub closed_edge: bool,
-    /// The bars follow the real loudness of the sound the PC plays (`loopback.rs`), not a made-up beat.
+    /// The light follows the real loudness of the sound the PC plays (`loopback.rs`), not a made-up beat.
     pub closed_sound: bool,
     /// Look up the lyrics of what plays on LRCLIB (its title, artist and length are sent there). Off, only lyrics
     /// already saved on this PC show.
