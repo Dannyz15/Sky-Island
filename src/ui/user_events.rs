@@ -124,8 +124,8 @@ impl App {
     /// The player reported a new state.
     pub(super) fn on_media(&mut self, state: MediaState) {
         let state = state.keep_timeline(&self.media, self.position(), self.play.seeked);
-        // Windows is slow to be listened to the first time, so once a song plays (and the bars would follow it)
-        // that is done at once, before the closed notch shows the bars.
+        // Windows is slow to be listened to the first time, so once a song plays (and the light would follow it)
+        // that is done at once, before the closed notch shows the light.
         if state.playing && self.settings.closed_music && self.light_moves() && self.settings.closed_sound {
             loopback::warm();
         }

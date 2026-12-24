@@ -285,7 +285,7 @@ impl App {
     }
 
     /// What the closed notch shows on top of its body: the countdown while the timer runs, else the clock or the eyes,
-    /// with the record and the bars while a song plays, and then a system notice (volume, battery...) in the compact
+    /// with the constellation and the song's name while a song plays, and then a system notice (volume, battery...) in the compact
     /// notch. `s` is the scale it is drawn at and `fw` the width of the notch's picture. Used for the real notch and for
     /// the copies of it on the other screens.
     pub(crate) fn draw_closed_content(&self, pixmap: &mut Pixmap, s: f32, fw: f32, collapsed_alpha: f32, notice_alpha: f32) {

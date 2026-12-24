@@ -5,7 +5,7 @@
 //! it opens as usual, and the screen it left gets a copy instead.
 //!
 //! The copies are drawn together with the real notch (`App::draw`), so what they show is always what it shows: the
-//! clock, the eyes, the song with its bars, the timer's countdown and notices.
+//! clock, the eyes, the song with its stars, the timer's countdown and notices.
 
 use std::time::{Duration, Instant};
 

@@ -11,15 +11,15 @@ use tiny_skia::{Color, GradientStop, LinearGradient, Paint, PathBuilder, Point, 
 
 use crate::*;
 
-/// How far the closed notch has opened up for the music, and when the bars were last drawn.
+/// How far the closed notch has opened up for the music, and when its light was last drawn.
 pub(crate) struct ClosedMusic {
-    /// How wide the closed notch is for the album cover and bars (0 = plain, 1 = with them), and how fast that changes.
+    /// How wide the closed notch is for the constellation and the song's name (0 = plain, 1 = with them), and how fast that changes.
     pub(crate) k: f64,
     pub(crate) v: f64,
     /// How much wider than usual the closed notch is for them, in logical pixels, and how fast that changes.
     pub(crate) w: f64,
     pub(crate) wv: f64,
-    /// When the moving bars were last drawn.
+    /// When the moving light was last drawn.
     pub(crate) bars_at: Instant,
 }
 
@@ -115,7 +115,7 @@ impl App {
         fw / 2.0 + (right - fw / 2.0) * k
     }
 
-    /// How much wider than usual the closed notch is while a song shows: just enough for the ring, the name of the song
+    /// How much wider than usual the closed notch is while a song shows: just enough for the constellation, the name of the song
     /// and what is on the right, and none if the usual width has room already.
     pub(crate) fn music_extra_goal(&self) -> f64 {
         if self.music_target() == 0.0 {
@@ -126,7 +126,7 @@ impl App {
         (needed as f64 - COLLAPSED.0 * self.spring.closed_k).max(0.0)
     }
 
-    /// Whether the light on the closed notch breathes with the music (the ring's, the edge line's or both).
+    /// Whether the light on the closed notch breathes with the music (the stars', the edge line's or both).
     pub(crate) fn light_moves(&self) -> bool {
         self.settings.closed_spin || self.settings.closed_edge
     }
@@ -136,8 +136,8 @@ impl App {
         self.music.k > 0.02 && self.media.playing && !self.vis.hidden && self.spring.tuck_t < 1.0 && self.spring.progress <= 0.0 && self.notices.until.is_none()
     }
 
-    /// How often it is drawn again: 30 times a second while the light breathes, and only once a second (for the ring that
-    /// fills as the song goes on) when that is switched off.
+    /// How often it is drawn again: 30 times a second while the light breathes, and only once a second (for the stars that
+    /// light up as the song goes on) when that is switched off.
     pub(crate) fn music_tick(&self) -> Duration {
         if self.light_moves() { BARS_TICK } else { Duration::from_secs(1) }
     }
