@@ -6,7 +6,7 @@
 # The version here must be the one in Cargo.toml; CI checks it.
 name = "sky-island"
 productName = "Sky Island"
-version = "1.6.1"
+version = "1.7.0"
 identifier = "io.github.dannyz15.sky-island"
 description = "A notch for the top of your screen: music with lyrics, timer, water, weather, prayer times, system stats, file shelf, to-do, calendar, clipboard and system notices."
 homepage = "https://github.com/Dannyz15/Sky-Island"
