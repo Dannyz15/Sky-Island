@@ -120,21 +120,10 @@ fn corona(pm: &mut Pixmap, ring: Ring, strength: f32) {
     }
 }
 
-/// A little out of the circle or into it: how far each star of a ring stands from its middle, so it looks like stars and
-/// not like a drawn circle.
-const WOBBLE: [f32; 12] = [0.0, 0.05, -0.04, 0.02, 0.055, -0.03, 0.03, -0.05, 0.04, 0.0, -0.045, 0.035];
-
 /// How many stars a ring has.
 const RING_STARS: usize = 12;
 
-/// Star `i` of a ring, from the top clockwise.
-fn ring_star(ring: Ring, i: usize) -> (f32, f32) {
-    let angle = i as f32 / RING_STARS as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-    let r = ring.r * (1.0 + WOBBLE[i % RING_STARS]);
-    (ring.cx + r * angle.cos(), ring.cy + r * angle.sin())
-}
-
-/// Draw the ring: a constellation in a circle, `done` (0 to 1) of it lit from the top clockwise, with a big star where
+/// Draw the ring: stars evenly round a true circle, joined by its line, `done` (0 to 1) of it lit from the top clockwise, with a big star where
 /// the light ends. `power` is how bright the light is (dimmer while something is paused), `bead` the size of the big star
 /// (none when 0).
 pub(crate) fn draw_ring(pm: &mut Pixmap, ring: Ring, done: f32, power: f32, bead: f32, alpha: f32) {
@@ -144,9 +133,16 @@ pub(crate) fn draw_ring(pm: &mut Pixmap, ring: Ring, done: f32, power: f32, bead
 /// The same with lines of another colour, for a load that is high.
 pub(crate) fn draw_ring_in(pm: &mut Pixmap, ring: Ring, done: f32, power: f32, bead: f32, alpha: f32, light: [u8; 3]) {
     corona(pm, ring, alpha * power * 0.24);
-    let points: Vec<(f32, f32)> = (0..=RING_STARS).map(|i| ring_star(ring, i)).collect();
-    let at = if done <= 0.002 { -1.0 } else { done.min(1.0) * RING_STARS as f32 };
-    stars::draw_path(pm, &points, at, power, ring.width * 0.55, ring.width * 0.36, alpha, light);
+    let (line, lit) = (ring.width * 0.36, if done <= 0.002 { 0.0 } else { done.min(1.0) });
+    if lit < 1.0 {
+        let from = (lit - 0.25) * std::f32::consts::TAU;
+        stroke_arc_from(pm, ring.cx, ring.cy, ring.r, line * 0.8, from, (1.0 - lit) * std::f32::consts::TAU, track(alpha));
+    }
+    stroke_arc(pm, ring.cx, ring.cy, ring.r, line * 4.0, lit, tone(EMBER, alpha * power * 0.2));
+    stroke_arc(pm, ring.cx, ring.cy, ring.r, line, lit, tone(light, alpha * (0.5 + 0.5 * power)));
+    let points: Vec<(f32, f32)> = (0..RING_STARS).map(|i| on_ring(ring, i as f32 / RING_STARS as f32)).collect();
+    let at = if lit > 0.0 { lit * RING_STARS as f32 } else { -1.0 };
+    stars::draw_stars(pm, &points, at, power, ring.width * 0.55, alpha);
     if done > 0.002 && bead > 0.0 {
         let (x, y) = on_ring(ring, done);
         stars::draw_star(pm, x, y, bead * 2.0, tone([255, 255, 255], alpha), alpha * power * 0.8);
@@ -155,9 +151,8 @@ pub(crate) fn draw_ring_in(pm: &mut Pixmap, ring: Ring, done: f32, power: f32, b
 
 /// The spot on the ring that is `done` of the way round.
 pub(crate) fn on_ring(ring: Ring, done: f32) -> (f32, f32) {
-    let at = done.rem_euclid(1.0) * RING_STARS as f32;
-    let (a, b, part) = (ring_star(ring, at as usize), ring_star(ring, at as usize + 1), at.fract());
-    (a.0 + (b.0 - a.0) * part, a.1 + (b.1 - a.1) * part)
+    let (sin, cos) = ((done - 0.25) * std::f32::consts::TAU).sin_cos();
+    (ring.cx + ring.r * cos, ring.cy + ring.r * sin)
 }
 
 impl App {
@@ -198,11 +193,11 @@ mod tests {
     const RING: Ring = Ring { cx: 60.0, cy: 60.0, r: 30.0, width: 4.0 };
 
     #[test]
-    fn every_spot_on_the_ring_is_near_the_circle() {
+    fn every_spot_on_the_ring_is_on_a_true_circle() {
         for i in 0..=100 {
             let (x, y) = on_ring(RING, i as f32 / 100.0);
             let r = (x - RING.cx).hypot(y - RING.cy) / RING.r;
-            assert!((0.9..=1.07).contains(&r), "{i} is at {r}");
+            assert!((r - 1.0).abs() < 0.001, "{i} is at {r}");
         }
         let top = on_ring(RING, 0.0);
         assert!((top.0 - 60.0).abs() < 0.01 && (top.1 - 30.0).abs() < 0.01, "it starts at the top");

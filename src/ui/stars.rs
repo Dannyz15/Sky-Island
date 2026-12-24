@@ -77,6 +77,11 @@ pub(crate) fn draw_path(pm: &mut Pixmap, points: &[(f32, f32)], at: f32, power: 
             stroke_line(pm, a.0, a.1, mid.0, mid.1, line, constellation::tone(light, alpha * lit));
         }
     }
+    draw_stars(pm, points, at, power, dot, alpha);
+}
+
+/// Draw only the stars at `points`, lit as in `draw_path`.
+pub(crate) fn draw_stars(pm: &mut Pixmap, points: &[(f32, f32)], at: f32, power: f32, dot: f32, alpha: f32) {
     for (i, &(x, y)) in points.iter().enumerate() {
         // A star comes on as the light reaches it.
         let on = (at - i as f32 + 0.08).clamp(0.0, 0.08) / 0.08;
