@@ -344,7 +344,8 @@ impl App {
 
         // The task's name, in a field that glows while you type.
         let (fx, fy, fw, fh) = editor::FIELD;
-        gfx::glow(pm, (fx + fw / 2.0) * s, (fy + fh / 2.0) * s, 150.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 18.0) as u8], None);
+        // Keep the glow inside the view layer so its top edge is not cut off behind the tab bar.
+        gfx::glow(pm, (fx + fw / 2.0) * s, (fy + fh / 2.0) * s, 46.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 18.0) as u8], None);
         gfx::gradient_rounded(pm, fx * s, fy * s, fw * s, fh * s, 10.0 * s, [255, 255, 255, (alpha * 36.0) as u8], [255, 255, 255, (alpha * 20.0) as u8], false);
         gfx::stroke_rounded(pm, fx * s + 0.5 * s, fy * s + 0.5 * s, fw * s - s, fh * s - s, 10.0 * s, s, [rgb[0], rgb[1], rgb[2], (alpha * 140.0) as u8]);
         let (tx, ty, max_w) = ((fx + 12.0) * s, (fy + 17.0) * s, (fw - 24.0) * s);
@@ -454,7 +455,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// The editor panel covers the whole notch while a task is being added or changed. True when it took the click.
+    /// The editor panel covers the notch below the tab bar while a task is being added or changed. True when it took the click.
     pub(crate) fn click_editor(&mut self, cx: f32, cy: f32) -> bool {
         if !self.edit.on {
             return false;
@@ -488,7 +489,9 @@ mod tests {
         assert!(cap_dist + uh / 2.0 <= fh / 2.0, "Undo pill stays inside the rounded end of the box");
         assert!(bx >= fx + fh / 2.0 && bx + bw <= fx + fw - fh / 2.0, "countdown line stays inside the flat bottom");
         assert!(by + bh < fy + fh && fy + fh < TODO_ROWS_Y);
-        assert!(TODO_ROWS_Y + todo::VISIBLE as f32 * TODO_ROW_H <= EXPANDED.1 as f32 - TAB_BOTTOM + TAB_SHIFT);
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        assert!(fy >= top + 4.0, "field stays below the tab bar");
+        assert!(TODO_ROWS_Y + todo::VISIBLE as f32 * TODO_ROW_H <= EXPANDED.1 as f32 - 8.0 - TAB_SHIFT);
     }
 
     #[test]

@@ -67,7 +67,8 @@ fn system_position() -> Option<(f64, f64)> {
 #[cfg(target_os = "linux")]
 fn system_position() -> Option<(f64, f64)> {
     use std::collections::HashMap;
-    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+    use std::num::NonZeroUsize;
+    use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
     const BUS: &str = "org.freedesktop.GeoClue2";
     const MANAGER_PATH: &str = "/org/freedesktop/GeoClue2/Manager";
@@ -77,38 +78,31 @@ fn system_position() -> Option<(f64, f64)> {
     const PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
     const CITY_ACCURACY: u32 = 4;
 
-    let conn = zbus::blocking::Connection::system().ok()?;
-    let dbus = zbus::blocking::fdo::DBusProxy::new(&conn).ok()?;
-    let geoclue = zbus::names::BusName::try_from(BUS).ok()?;
-    let available = dbus.name_has_owner(geoclue).unwrap_or(false) || dbus.list_activatable_names().ok().is_some_and(|names| names.iter().any(|name| name.as_str() == BUS));
+    let conn = crate::dbus::system().ok()?;
+    let available = crate::dbus::name_has_owner(&conn, BUS)
+        || crate::dbus::call_method!(&conn, Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "ListActivatableNames", &())
+            .ok()
+            .and_then(|msg| msg.body().deserialize::<Vec<zbus::names::OwnedBusName>>().ok())
+            .is_some_and(|names| names.iter().any(|name| name.as_str() == BUS));
     if !available {
         return None;
     }
 
-    let client_path: OwnedObjectPath = conn.call_method(Some(BUS), MANAGER_PATH, Some(MANAGER_IFACE), "GetClient", &()).ok()?.body().deserialize().ok()?;
-    let set_prop = |prop: &str, value: Value<'_>| conn.call_method(Some(BUS), client_path.as_str(), Some(PROPS_IFACE), "Set", &(CLIENT_IFACE, prop, value)).is_ok();
-    if !set_prop("DesktopId", Value::from("sky-island")) {
+    let client_path: OwnedObjectPath = crate::dbus::call_method!(&conn, Some(BUS), MANAGER_PATH, Some(MANAGER_IFACE), "GetClient", &()).ok()?.body().deserialize().ok()?;
+    let set_prop =
+        |prop: &str, value: Variant<'_>| crate::dbus::call_method!(&conn, Some(BUS), client_path.as_str(), Some(PROPS_IFACE), "Set", &(CLIENT_IFACE, prop, value)).is_ok();
+    if !set_prop("DesktopId", Variant::from("sky-island")) {
         return None;
     }
-    let _ = set_prop("RequestedAccuracyLevel", Value::from(CITY_ACCURACY));
-    let _ = set_prop("TimeThreshold", Value::from(0u32));
+    let _ = set_prop("RequestedAccuracyLevel", Variant::from(CITY_ACCURACY));
+    let _ = set_prop("TimeThreshold", Variant::from(0u32));
 
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(BUS)
-        .ok()?
-        .path(client_path.as_str())
-        .ok()?
-        .interface(CLIENT_IFACE)
-        .ok()?
-        .member("LocationUpdated")
-        .ok()?
-        .build();
-    let iter = zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(8)).ok()?;
+    let rule =
+        zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(BUS).path(client_path.as_str()).interface(CLIENT_IFACE).member("LocationUpdated").build().ok()?;
+    let mut stream = crate::dbus::subscribe_rule(&conn, rule, NonZeroUsize::new(8)).ok()?;
     let (tx, rx) = std::sync::mpsc::channel::<OwnedObjectPath>();
     thread::spawn(move || {
-        for item in iter {
-            let Ok(msg) = item else { break };
+        while let Some(Ok(msg)) = crate::dbus::next_message(&mut stream) {
             if let Ok((_old, new_loc)) = msg.body().deserialize::<(OwnedObjectPath, OwnedObjectPath)>() {
                 let _ = tx.send(new_loc);
                 break;
@@ -117,12 +111,11 @@ fn system_position() -> Option<(f64, f64)> {
     });
 
     let coords = (|| {
-        conn.call_method(Some(BUS), client_path.as_str(), Some(CLIENT_IFACE), "Start", &()).ok()?;
+        crate::dbus::call_method!(&conn, Some(BUS), client_path.as_str(), Some(CLIENT_IFACE), "Start", &()).ok()?;
 
-        let existing = conn
-            .call_method(Some(BUS), client_path.as_str(), Some(PROPS_IFACE), "Get", &(CLIENT_IFACE, "Location"))
+        let existing = crate::dbus::call_method!(&conn, Some(BUS), client_path.as_str(), Some(PROPS_IFACE), "Get", &(CLIENT_IFACE, "Location"))
             .ok()
-            .and_then(|msg| msg.body().deserialize::<OwnedValue>().ok())
+            .and_then(|msg| msg.body().deserialize::<OwnedVariant>().ok())
             .and_then(|val| OwnedObjectPath::try_from(val).ok())
             .filter(|path| path.as_str() != "/");
 
@@ -131,14 +124,15 @@ fn system_position() -> Option<(f64, f64)> {
             None => rx.recv_timeout(FIND_TIME).ok().filter(|path| path.as_str() != "/")?,
         };
 
-        let props: HashMap<String, OwnedValue> = conn.call_method(Some(BUS), loc_path.as_str(), Some(PROPS_IFACE), "GetAll", &(LOCATION_IFACE,)).ok()?.body().deserialize().ok()?;
+        let props: HashMap<String, OwnedVariant> =
+            crate::dbus::call_method!(&conn, Some(BUS), loc_path.as_str(), Some(PROPS_IFACE), "GetAll", &(LOCATION_IFACE,)).ok()?.body().deserialize().ok()?;
         let lat = props.get("Latitude").and_then(|v| f64::try_from(v).ok())?;
         let lon = props.get("Longitude").and_then(|v| f64::try_from(v).ok())?;
         coarse_coords(lat, lon)
     })();
 
-    let _ = conn.call_method(Some(BUS), client_path.as_str(), Some(CLIENT_IFACE), "Stop", &());
-    let _ = conn.close();
+    let _ = crate::dbus::call_method!(&conn, Some(BUS), client_path.as_str(), Some(CLIENT_IFACE), "Stop", &());
+    let _ = crate::dbus::close(conn);
     coords
 }
 

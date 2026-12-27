@@ -40,6 +40,57 @@ impl Default for Updates {
     }
 }
 
+/// Minimum logical distance after the notch passes 0.9 before the wheel over the tab bar switches tabs.
+pub(crate) const WHEEL_UNLOCK_PX: f64 = 6.0;
+
+/// Tracks whether the pointer has really moved since the notch opened past 0.9.
+/// Coordinates are logical and invariant under window growth so resizing never unlocks it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum WheelGuard {
+    /// Notch is closed or still opening (before passing 0.9).
+    #[default]
+    Closed,
+    /// Passed 0.9; the next place the mouse is reported at becomes the anchor. The last one known may still be
+    /// from the smaller window.
+    Waiting,
+    /// The mouse was first reported here after the notch opened.
+    Still((f64, f64)),
+    /// Pointer moved past `WHEEL_UNLOCK_PX`, clicked, or left and returned while open.
+    Moved,
+}
+
+impl WheelGuard {
+    /// Start watching the mouse when opening passes 0.9, and reset each time the notch finishes closing.
+    pub(crate) fn update(&mut self, progress: f64, opening: bool) {
+        if progress <= f64::EPSILON && !opening {
+            *self = Self::Closed;
+        } else if opening && progress >= 0.9 && *self == Self::Closed {
+            *self = Self::Waiting;
+        }
+    }
+
+    /// The mouse was reported at `pos`, in coordinates that stay the same while the window grows.
+    pub(crate) fn moved(&mut self, pos: (f64, f64)) {
+        match *self {
+            Self::Waiting => *self = Self::Still(pos),
+            Self::Still(start) if (pos.0 - start.0).hypot(pos.1 - start.1) > WHEEL_UNLOCK_PX => *self = Self::Moved,
+            _ => {}
+        }
+    }
+
+    /// A click on a tab or on the open notch, or leaving and returning while open, counts as moved.
+    pub(crate) fn unlock(&mut self) {
+        if matches!(*self, Self::Waiting | Self::Still(_)) {
+            *self = Self::Moved;
+        }
+    }
+
+    /// True once the wheel over the tab bar is allowed to change tabs.
+    pub(crate) fn unlocked(self) -> bool {
+        self == Self::Moved
+    }
+}
+
 /// The mouse: where it is, whether it is over the notch, when entering or leaving takes effect, and when the wheel last changed the tab.
 pub(crate) struct Pointer {
     pub(crate) cursor: (f64, f64),
@@ -53,11 +104,13 @@ pub(crate) struct Pointer {
     pub(crate) last_wheel_tab: Instant,
     /// The left button is held down.
     pub(crate) down: bool,
+    /// Guards the wheel over the tab bar until the mouse really moves after opening.
+    pub(crate) wheel_guard: WheelGuard,
 }
 
 impl Default for Pointer {
     fn default() -> Self {
-        Self { cursor: (0.0, 0.0), hovered: false, enter_at: None, leave_at: None, inside: false, last_wheel_tab: Instant::now(), down: false }
+        Self { cursor: (0.0, 0.0), hovered: false, enter_at: None, leave_at: None, inside: false, last_wheel_tab: Instant::now(), down: false, wheel_guard: WheelGuard::Closed }
     }
 }
 
@@ -450,5 +503,54 @@ impl App {
                 self.request_redraw();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wheel_guard_waits_for_real_movement_and_resets_on_close() {
+        let mut guard = WheelGuard::default();
+        assert!(!guard.unlocked());
+
+        // Still opening before 0.9: locked and ignores movement.
+        guard.update(0.89, true);
+        guard.moved((40.0, 12.0));
+        guard.unlock();
+        assert_eq!(guard, WheelGuard::Closed);
+        assert!(!guard.unlocked());
+
+        // Passes 0.9: the first report is the anchor, wherever it is, and it stays locked until moved past 6 logical px.
+        guard.update(0.9, true);
+        assert!(!guard.unlocked());
+        guard.moved((10.0, 12.0));
+        guard.moved((16.0, 12.0)); // exactly 6 px
+        guard.moved((14.0, 16.0)); // 5.66 px diagonal
+        assert!(!guard.unlocked());
+
+        // Moved more than 6 px: unlocks.
+        guard.moved((16.1, 12.0));
+        assert!(guard.unlocked());
+
+        // Closing resets it; opening again locks on the new anchor.
+        guard.update(0.0, false);
+        assert!(!guard.unlocked());
+        guard.update(0.95, true);
+        guard.moved((20.0, 8.0));
+        assert!(!guard.unlocked());
+        guard.moved((25.0, 8.0));
+        assert!(!guard.unlocked());
+
+        // Click or leave-and-return while open also unlocks.
+        guard.unlock();
+        assert!(guard.unlocked());
+
+        // Also before the mouse was reported even once.
+        guard.update(0.0, false);
+        guard.update(0.95, true);
+        guard.unlock();
+        assert!(guard.unlocked());
     }
 }

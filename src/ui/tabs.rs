@@ -1,4 +1,4 @@
-//! The tab bar at the bottom, and moving between views.
+//! The tab bar at the top, and moving between views.
 
 use crate::*;
 
@@ -20,23 +20,30 @@ const TAB_W: f32 = 26.0;
 
 const TAB_GAP: f32 = 2.0;
 
-/// The tab bar sits at the bottom of the notch: the top of its pill is this far above the bottom edge.
-pub(crate) const TAB_BOTTOM: f32 = 34.0;
+/// The tab bar sits at the top of the notch: the top of its pill is this far below the top edge.
+pub(crate) const TAB_TOP: f32 = 6.0;
 
 /// The pill behind the tabs is this high, and each tab is a round button this big inside it.
 pub(crate) const TAB_PILL_H: f32 = 28.0;
 
 const TAB_BUTTON: f32 = 24.0;
 
-/// The open view is drawn this much higher than where it is laid out, which leaves room for the tab bar
-/// under it. Everything that reads the mouse position for the view adds this back.
-pub(crate) const TAB_SHIFT: f32 = 22.0;
+/// The open view is drawn this much lower than where it is laid out, which leaves room for the tab bar
+/// above it. Everything that reads the mouse position for the view subtracts this.
+pub(crate) const TAB_SHIFT: f32 = 12.0;
 
-/// Tab `i` of `count`, centred in the notch, at the bottom of a window `height` logical pixels high.
-fn tab_rect(i: usize, count: usize, height: f32) -> (f32, f32, f32, f32) {
+/// Hit area for a control in the top bar: same width as its drawn rect, stretched up to the top
+/// edge of the screen (including the floating gap) so pushing the mouse there still hits it.
+pub(crate) fn top_bar_hit(r: (f32, f32, f32, f32), gap: f32) -> (f32, f32, f32, f32) {
+    let top = -gap.max(0.0);
+    (r.0, top, r.2, r.1 + r.3 - top)
+}
+
+/// Tab `i` of `count`, centred in the notch, at the top.
+fn tab_rect(i: usize, count: usize) -> (f32, f32, f32, f32) {
     let total = count as f32 * TAB_W + (count as f32 - 1.0) * TAB_GAP;
     let x0 = (EXPANDED.0 as f32 - total) / 2.0;
-    (x0 + i as f32 * (TAB_W + TAB_GAP), height - TAB_BOTTOM + (TAB_PILL_H - TAB_BUTTON) / 2.0, TAB_W, TAB_BUTTON)
+    (x0 + i as f32 * (TAB_W + TAB_GAP), TAB_TOP + (TAB_PILL_H - TAB_BUTTON) / 2.0, TAB_W, TAB_BUTTON)
 }
 
 /// The change from one view to another: how far the new view has taken over, the view fading out, and the way the new one slides from.
@@ -169,10 +176,10 @@ impl App {
         self.request_redraw();
     }
 
-    /// Whether the mouse wheel changes the tab where the mouse is: always over the tab bar, and over
-    /// the tabs whose content has no scrolling of its own.
+    /// Whether the mouse wheel changes the tab where the mouse is: over the tab bar (once the pointer
+    /// has really moved since opening), and over the tabs whose content has no scrolling of its own.
     pub(crate) fn wheel_changes_tab(&self) -> bool {
-        let over_bar = self.pointer.cursor.1 as f32 / self.ui_scale() as f32 >= self.window_h() - TAB_BOTTOM - 4.0;
+        let over_bar = self.pointer.wheel_guard.unlocked() && self.pointer.cursor.1 as f32 / self.ui_scale() as f32 <= TAB_TOP + TAB_PILL_H + 4.0;
         over_bar || matches!(self.view, View::Player | View::Water | View::Weather | View::Prayer | View::Stats | View::Calendar)
     }
 
@@ -181,12 +188,11 @@ impl App {
     pub(crate) fn draw_tabs(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let a = (alpha * 255.0) as u8;
         let tabs = self.visible_tabs();
-        let bar_y = pm.height() as f32 / s;
-        let (x0, y, _, _) = tab_rect(0, tabs.len(), bar_y);
+        let (x0, y, _, _) = tab_rect(0, tabs.len());
         let dx = self.tab_dx();
         let total = tabs.len() as f32 * TAB_W + (tabs.len() as f32 - 1.0) * TAB_GAP;
         // The pill.
-        let (px, py, pw) = ((x0 + dx - 6.0) * s, (bar_y - TAB_BOTTOM) * s, (total + 12.0) * s);
+        let (px, py, pw) = ((x0 + dx - 6.0) * s, TAB_TOP * s, (total + 12.0) * s);
         let ph = TAB_PILL_H * s;
         let glass = theme::is_glass();
         if glass {
@@ -211,11 +217,13 @@ impl App {
             }
         }
         for (i, (_, view)) in tabs.iter().enumerate() {
-            let rect = tab_rect(i, tabs.len(), bar_y);
+            let rect = tab_rect(i, tabs.len());
             let rect = (rect.0 + dx, rect.1, rect.2, rect.3);
             let near = 1.0 - (self.tab_bar.pos - i as f32).abs().min(1.0);
-            // The mouse is compared in the view's coordinates, which are this much higher.
-            let glow = self.hot_t((rect.0, rect.1 + TAB_SHIFT, rect.2, rect.3), s) * (1.0 - near * 2.0).clamp(0.0, 1.0);
+            // The mouse is compared in the view's coordinates, which are this much lower.
+            let hit = top_bar_hit(rect, crate::glass::gap(self.settings.look) as f32);
+            let hit = (hit.0, hit.1 - TAB_SHIFT, hit.2, hit.3);
+            let glow = self.hot_t(hit, s) * (1.0 - near * 2.0).clamp(0.0, 1.0);
             let cx = rect.0 + rect.2 / 2.0;
             if glow > 0.01 {
                 if glass {
@@ -226,21 +234,22 @@ impl App {
             }
             // Grey icons, white on the open tab.
             let color = gfx::mix([138, 145, 150, a], [255, 255, 255, a], near);
-            let hover = self.hot_t((rect.0, rect.1 + TAB_SHIFT, rect.2, rect.3), s);
+            let hover = self.hot_t(hit, s);
             // Under the glass lens the open tab's icon is magnified more.
             let lens = if glass { 0.28 } else { 0.14 };
-            let grow = (1.0 + lens * near.clamp(0.0, 1.0) + 0.06 * hover) * self.press_k((rect.0, rect.1 + TAB_SHIFT, rect.2, rect.3), s);
+            let grow = (1.0 + lens * near.clamp(0.0, 1.0) + 0.06 * hover) * self.press_k(hit, s);
             draw_tab_icon(pm, *view, cx * s, (rect.1 + rect.3 / 2.0) * s, s * 0.92 * grow, color);
         }
     }
 
     /// A click on one of the tabs goes to that view. True when it was on a tab.
-    pub(crate) fn click_tab_bar(&mut self, cx: f32, ry: f32, bar_y: f32) -> bool {
+    pub(crate) fn click_tab_bar(&mut self, cx: f32, ry: f32) -> bool {
         let dx = self.tab_dx();
+        let gap = crate::glass::gap(self.settings.look) as f32;
         let tabs = self.visible_tabs();
         for (i, (_, v)) in tabs.iter().enumerate() {
-            let r = tab_rect(i, tabs.len(), bar_y);
-            let r = (r.0 + dx, r.1, r.2, r.3);
+            let r = tab_rect(i, tabs.len());
+            let r = top_bar_hit((r.0 + dx, r.1, r.2, r.3), gap);
             if cx >= r.0 && cx <= r.0 + r.2 && ry >= r.1 && ry <= r.1 + r.3 {
                 self.go_to_view(*v);
                 return true;
@@ -254,16 +263,17 @@ impl App {
 mod tests {
     use super::*;
 
-    /// The tab bar's pill sits at the bottom of the notch, and the shelf's Clear button beside it, clear of
+    /// The tab bar's pill sits at the top of the notch, and the shelf's Clear button beside it, clear of
     /// the pill and inside the notch.
     #[test]
-    fn the_bottom_bar_and_the_clear_button_have_their_places() {
-        let height = EXPANDED.1 as f32;
-        let (first, last) = (tab_rect(0, TABS.len(), height), tab_rect(TABS.len() - 1, TABS.len(), height));
-        assert!(first.1 + first.3 <= height - 4.0, "the tabs stay inside the bottom edge");
-        let clear = shelf_clear_rect(height);
+    fn the_top_bar_and_the_clear_button_have_their_places() {
+        let (first, last) = (tab_rect(0, TABS.len()), tab_rect(TABS.len() - 1, TABS.len()));
+        let pill_top = first.1 - (TAB_PILL_H - TAB_BUTTON) / 2.0;
+        let pill_bottom = pill_top + TAB_PILL_H;
+        assert!(pill_top >= 4.0 && first.1 >= pill_top && first.1 + first.3 <= pill_bottom, "the tabs stay inside the top edge");
+        let clear = shelf_clear_rect();
         assert!(clear.0 > last.0 + last.2 + 6.0, "Clear is clear of the last tab");
-        assert!(clear.0 + clear.2 <= EXPANDED.0 as f32 - 20.0 && clear.1 + clear.3 <= height - 4.0);
+        assert!(clear.0 + clear.2 <= EXPANDED.0 as f32 - 20.0 && clear.1 >= pill_top && clear.1 + clear.3 <= pill_bottom);
         // Level with the pill: the same centre.
         assert!((clear.1 + clear.3 / 2.0 - (first.1 + first.3 / 2.0)).abs() < 0.5);
     }
@@ -273,5 +283,33 @@ mod tests {
     fn tab_bar_fits_the_notch() {
         let total = TABS.len() as f32 * TAB_W + (TABS.len() as f32 - 1.0) * TAB_GAP;
         assert!(total <= EXPANDED.0 as f32 - 8.0, "tab bar is {total}px wide");
+    }
+
+    /// Pushing the mouse to the top edge of the screen hits every tab and Clear for both classic and
+    /// floating looks, without growing the hit area past the bottom of each button.
+    #[test]
+    fn top_bar_hits_reach_the_top_edge() {
+        let contains = |r: (f32, f32, f32, f32), x: f32, y: f32| x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3;
+        for gap in [0.0_f32, crate::glass::FLOAT_GAP as f32] {
+            let top = -gap;
+            for i in 0..TABS.len() {
+                let drawn = tab_rect(i, TABS.len());
+                let hit = top_bar_hit(drawn, gap);
+                assert_eq!((hit.0, hit.1, hit.2, hit.1 + hit.3), (drawn.0, top, drawn.2, drawn.1 + drawn.3));
+                let cx = drawn.0 + drawn.2 / 2.0;
+                assert!(contains(hit, cx, top), "y = {top} hits tab {i} (gap = {gap})");
+                assert!(contains(hit, cx, drawn.1 + drawn.3), "bottom edge hits tab {i} (gap = {gap})");
+                assert!(!contains(hit, cx, drawn.1 + drawn.3 + 0.5), "below button misses tab {i} (gap = {gap})");
+            }
+            let clear = shelf_clear_rect();
+            let clear_hit = top_bar_hit(clear, gap);
+            assert_eq!((clear_hit.0, clear_hit.1, clear_hit.2, clear_hit.1 + clear_hit.3), (clear.0, top, clear.2, clear.1 + clear.3));
+            let cx = clear.0 + clear.2 / 2.0;
+            assert!(contains(clear_hit, cx, top), "y = {top} hits Clear (gap = {gap})");
+            assert!(contains(clear_hit, cx, clear.1 + clear.3), "bottom edge hits Clear (gap = {gap})");
+            assert!(!contains(clear_hit, cx, clear.1 + clear.3 + 0.5), "below button misses Clear (gap = {gap})");
+            let last_hit = top_bar_hit(tab_rect(TABS.len() - 1, TABS.len()), gap);
+            assert!(last_hit.0 + last_hit.2 < clear_hit.0, "extended hit areas stay apart");
+        }
     }
 }

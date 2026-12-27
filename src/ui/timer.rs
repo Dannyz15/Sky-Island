@@ -11,8 +11,8 @@ pub(crate) const RING: (f32, f32, f32) = (104.0, 100.0, 48.0); // center x, cent
 
 // Timer and Focus use their own ring centre, moved straight down from `RING` so the bead star
 // (whose points reach `RING_BEAD * 2.0` = 9.2 px past the ring circle) clears `MODE_SWITCH` above
-// it and stays above the tab bar below. 105.0 is the whole-pixel midpoint between 46.0 and 164.0,
-// leaving 1.8 px on both sides (and 1.1 px below the switch's 1.4 px lit outline).
+// it and stays clear of the bottom edge below. 105.0 is the whole-pixel midpoint between 46.0 and
+// 164.0, leaving 1.8 px on both sides (and 1.1 px below the switch's 1.4 px lit outline).
 const TIMER_RING: (f32, f32, f32) = (RING.0, 105.0, RING.2);
 
 /// The Timer | Focus switch above the ring, in the same spot in both modes.
@@ -672,7 +672,7 @@ impl App {
     }
 
     /// While the timer's alarm rings, only its Stop button stops it. True when the click was dealt with here: the alarm was stopped, or the click fell on a control that stays dead for now (the tab bar still works).
-    pub(crate) fn click_alarm_guard(&mut self, cx: f32, cy: f32, ry: f32, bar_y: f32) -> bool {
+    pub(crate) fn click_alarm_guard(&mut self, cx: f32, cy: f32, ry: f32) -> bool {
         if self.notices.alert_until.is_some() && self.notices.alert_msg == TIMES_UP && self.view == View::Timer {
             if cx >= STOP_BUTTON.0 && cx <= STOP_BUTTON.0 + STOP_BUTTON.2 && cy >= STOP_BUTTON.1 && cy <= STOP_BUTTON.1 + STOP_BUTTON.3 {
                 self.notices.alert_until = None;
@@ -682,7 +682,7 @@ impl App {
                 return true;
             }
             // The hidden controls under the Stop button stay dead; only the tab bar still works.
-            if ry < bar_y - TAB_BOTTOM - 4.0 {
+            if ry > TAB_TOP + TAB_PILL_H + 4.0 {
                 return true;
             }
         }
@@ -700,22 +700,22 @@ mod tests {
 
     #[test]
     fn mode_switch_and_focus_layout_stay_clear_of_each_other_and_the_tab_bar() {
-        let top = TAB_SHIFT;
-        let bottom = EXPANDED.1 as f32 - TAB_BOTTOM + TAB_SHIFT;
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
         // `constellation::draw_ring` passes `bead * 2.0` to `stars::draw_star`, whose points reach
         // `size` px from the ring circle, so test the full ring-plus-bead bounds.
         let reach = TIMER_RING.2 + RING_BEAD * 2.0;
         let ring = (TIMER_RING.0 - reach, TIMER_RING.1 - reach, reach * 2.0, reach * 2.0);
-        // Keep the top bead point at least 1 px below the switch and the bottom point clear of the tab bar.
+        // Keep the top bead point at least 1 px below the switch and the bottom point clear of the bottom edge.
         assert!(ring.1 >= MODE_SWITCH.1 + MODE_SWITCH.3 + 1.0, "bead clears switch: {ring:?} vs {MODE_SWITCH:?}");
-        assert!(ring.1 + ring.3 < bottom, "bead clears tab bar: {ring:?} vs {bottom}");
+        assert!(ring.1 + ring.3 < bottom, "bead clears bottom edge: {ring:?} vs {bottom}");
         let play = (TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0);
         let side = (TIMER_RESET_X - 26.0, TIMER_CTRL_Y - 11.0, 52.0, 22.0);
 
         let setup = [MODE_SWITCH, ring, focus_row_rect(0), focus_row_rect(1), play, side];
         for (i, &a) in setup.iter().enumerate() {
             assert!(a.0 >= 12.0 && a.0 + a.2 <= EXPANDED.0 as f32 - 12.0, "inside width: {a:?}");
-            assert!(a.1 >= top + 4.0 && a.1 + a.3 <= bottom, "above tab bar: {a:?}");
+            assert!(a.1 >= top + 4.0 && a.1 + a.3 <= bottom, "below tab bar and clear of bottom edge: {a:?}");
             for &b in &setup[i + 1..] {
                 assert!(disjoint(a, b), "overlap: {a:?} vs {b:?}");
             }
@@ -724,15 +724,18 @@ mod tests {
         let running = [MODE_SWITCH, ring, FOCUS_BANNER, (200.0, 62.0, 186.0, 44.0), play, side];
         for (i, &a) in running.iter().enumerate() {
             assert!(a.0 >= 12.0 && a.0 + a.2 <= EXPANDED.0 as f32 - 12.0, "inside width: {a:?}");
-            assert!(a.1 >= top + 4.0 && a.1 + a.3 <= bottom, "above tab bar: {a:?}");
+            assert!(a.1 >= top + 4.0 && a.1 + a.3 <= bottom, "below tab bar and clear of bottom edge: {a:?}");
             for &b in &running[i + 1..] {
                 assert!(disjoint(a, b), "overlap: {a:?} vs {b:?}");
             }
         }
 
-        // Mode switch is clear of Timer's preset chips too.
+        // Mode switch is clear of Timer's preset chips too, and the chips and Stop stay in bounds.
+        assert!(STOP_BUTTON.1 >= top + 4.0 && STOP_BUTTON.1 + STOP_BUTTON.3 <= bottom);
         for i in 0..timer::PRESETS.len() {
-            assert!(disjoint(MODE_SWITCH, timer_chip_rect(i)));
+            let chip = timer_chip_rect(i);
+            assert!(chip.1 >= top + 4.0 && chip.1 + chip.3 <= bottom);
+            assert!(disjoint(MODE_SWITCH, chip));
         }
     }
 }

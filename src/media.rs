@@ -471,10 +471,7 @@ mod mpris {
     use std::os::unix::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
 
-    use zbus::MatchRule;
-    use zbus::blocking::fdo::DBusProxy;
-    use zbus::blocking::{Connection, MessageIterator, connection::Builder};
-    use zbus::zvariant::{ObjectPath, OwnedValue, Value};
+    use zbus::{Connection, Dict, MatchRule, ObjectPath, OwnedVariant, Variant};
 
     use super::*;
 
@@ -518,7 +515,7 @@ mod mpris {
         let handle = MediaHandle(tx.clone());
         let _ = thread::Builder::new().name("mpris-media".into()).spawn(move || {
             let conn = loop {
-                match Builder::session().and_then(|b| b.method_timeout(CALL_LIMIT).build()) {
+                match crate::dbus::session(Some(CALL_LIMIT)) {
                     Ok(c) => break c,
                     Err(_) => match rx.recv_timeout(START_RETRY) {
                         Ok(_) | Err(RecvTimeoutError::Timeout) => {}
@@ -578,28 +575,35 @@ mod mpris {
     fn spawn_watcher(tx: Sender<Msg>) {
         let _ = thread::Builder::new().name("mpris-watch".into()).spawn(move || {
             loop {
-                let Ok(conn) = Connection::session() else {
+                let Ok(conn) = crate::dbus::session(None) else {
                     if wait_or_stop(&tx, START_RETRY) {
                         return;
                     }
                     continue;
                 };
-                if let Ok(dbus) = DBusProxy::new(&conn) {
-                    let rules = [
-                        "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'",
-                        "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.mpris.MediaPlayer2.Player'",
-                        "type='signal',path='/org/mpris/MediaPlayer2',interface='org.mpris.MediaPlayer2.Player',member='Seeked'",
-                    ];
-                    for r in rules {
-                        if let Ok(rule) = MatchRule::try_from(r) {
-                            let _ = dbus.add_match_rule(rule);
-                        }
+                // Open the stream before AddMatch so signals arriving between subscribing and listening are kept.
+                let mut stream = crate::dbus::stream(&conn);
+                let mut drain = crate::dbus::Drain::new(&mut stream);
+                let rules = [
+                    "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'",
+                    "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.mpris.MediaPlayer2.Player'",
+                    "type='signal',path='/org/mpris/MediaPlayer2',interface='org.mpris.MediaPlayer2.Player',member='Seeked'",
+                ];
+                for r in rules {
+                    if let Ok(rule) = MatchRule::try_from(r) {
+                        let _ = crate::dbus::add_match_rule(&conn, rule, &mut drain);
                     }
                 }
-                for item in MessageIterator::from(&conn) {
-                    let Ok(msg) = item else { break };
-                    if msg.header().message_type() == zbus::message::Type::Signal && tx.send(Msg::Refresh).is_err() {
-                        return;
+                let saw_signal = drain.take_signal();
+                let ended = drain.ended;
+                if saw_signal && tx.send(Msg::Refresh).is_err() {
+                    return;
+                }
+                if !ended {
+                    while let Some(Ok(msg)) = crate::dbus::next_message(&mut stream) {
+                        if msg.header().message_type() == zbus::message::Type::Signal && tx.send(Msg::Refresh).is_err() {
+                            return;
+                        }
                     }
                 }
                 if wait_or_stop(&tx, START_RETRY) {
@@ -615,10 +619,10 @@ mod mpris {
     }
 
     fn read_active(conn: &Connection, prev_bus: Option<&str>, art_cache: &mut Option<(String, Option<Vec<u8>>)>) -> (MediaState, Option<Active>) {
-        let Ok(dbus) = DBusProxy::new(conn) else {
+        let Ok(msg) = crate::dbus::call_method!(conn, Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "ListNames", &()) else {
             return (MediaState::default(), None);
         };
-        let Ok(names) = dbus.list_names() else {
+        let Ok(names) = msg.body().deserialize::<Vec<zbus::names::OwnedBusName>>() else {
             return (MediaState::default(), None);
         };
         let snapshots: Vec<Snapshot> = names.into_iter().map(|n| n.to_string()).filter(|n| n.starts_with(MPRIS_PREFIX)).filter_map(|bus| read_snapshot(conn, &bus)).collect();
@@ -661,15 +665,15 @@ mod mpris {
     }
 
     fn read_snapshot(conn: &Connection, bus: &str) -> Option<Snapshot> {
-        let msg = conn.call_method(Some(bus), MPRIS_PATH, Some(PROPS_IFACE), "GetAll", &(PLAYER_IFACE)).ok()?;
-        let props: HashMap<String, OwnedValue> = msg.body().deserialize().ok()?;
+        let msg = crate::dbus::call_method!(conn, Some(bus), MPRIS_PATH, Some(PROPS_IFACE), "GetAll", &PLAYER_IFACE).ok()?;
+        let props: HashMap<String, OwnedVariant> = msg.body().deserialize().ok()?;
         let status = match value_str(props.get("PlaybackStatus").map(|v| &**v)).as_deref() {
             Some("Playing") => Status::Playing,
             Some("Paused") => Status::Paused,
             _ => Status::Stopped,
         };
         let meta = props.get("Metadata").and_then(|v| match &**v {
-            Value::Dict(d) => Some(d),
+            Variant::Dict(d) => Some(d),
             _ => None,
         });
         let title = meta.and_then(|m| dict_str(m, "xesam:title")).map(|s| clip_meta(&s)).unwrap_or_default();
@@ -688,8 +692,8 @@ mod mpris {
     }
 
     fn get_position(conn: &Connection, bus: &str) -> Option<Duration> {
-        let msg = conn.call_method(Some(bus), MPRIS_PATH, Some(PROPS_IFACE), "Get", &(PLAYER_IFACE, "Position")).ok()?;
-        let val: OwnedValue = msg.body().deserialize().ok()?;
+        let msg = crate::dbus::call_method!(conn, Some(bus), MPRIS_PATH, Some(PROPS_IFACE), "Get", &(PLAYER_IFACE, "Position")).ok()?;
+        let val: OwnedVariant = msg.body().deserialize().ok()?;
         value_i64(&val).map(micros_to_duration)
     }
 
@@ -697,14 +701,14 @@ mod mpris {
         let bus = active.bus.as_str();
         match cmd {
             Command::TogglePlay => {
-                let _ = conn.call_method(Some(bus), MPRIS_PATH, Some(PLAYER_IFACE), "PlayPause", &());
+                let _ = crate::dbus::call_method!(conn, Some(bus), MPRIS_PATH, Some(PLAYER_IFACE), "PlayPause", &());
             }
             Command::Next => {
-                let _ = conn.call_method(Some(bus), MPRIS_PATH, Some(PLAYER_IFACE), "Next", &());
+                let _ = crate::dbus::call_method!(conn, Some(bus), MPRIS_PATH, Some(PLAYER_IFACE), "Next", &());
             }
             Command::Previous => {
                 if active.can_prev {
-                    let _ = conn.call_method(Some(bus), MPRIS_PATH, Some(PLAYER_IFACE), "Previous", &());
+                    let _ = crate::dbus::call_method!(conn, Some(bus), MPRIS_PATH, Some(PLAYER_IFACE), "Previous", &());
                 } else {
                     seek_to(conn, active, Duration::ZERO);
                 }
@@ -717,51 +721,51 @@ mod mpris {
         let target_us = d.as_micros().min(i64::MAX as u128) as i64;
         if let Some(tid) = active.track_id.as_deref().filter(|t| *t != NO_TRACK)
             && let Ok(path) = ObjectPath::try_from(tid)
-            && conn.call_method(Some(active.bus.as_str()), MPRIS_PATH, Some(PLAYER_IFACE), "SetPosition", &(path, target_us)).is_ok()
+            && crate::dbus::call_method!(conn, Some(active.bus.as_str()), MPRIS_PATH, Some(PLAYER_IFACE), "SetPosition", &(path, target_us)).is_ok()
         {
             return;
         }
         let cur_us = active.position.as_micros().min(i64::MAX as u128) as i64;
         let delta_us = (i128::from(target_us) - i128::from(cur_us)).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
-        let _ = conn.call_method(Some(active.bus.as_str()), MPRIS_PATH, Some(PLAYER_IFACE), "Seek", &(delta_us));
+        let _ = crate::dbus::call_method!(conn, Some(active.bus.as_str()), MPRIS_PATH, Some(PLAYER_IFACE), "Seek", &delta_us);
     }
 
-    fn value_str(v: Option<&Value<'_>>) -> Option<String> {
+    pub(super) fn value_str(v: Option<&Variant<'_>>) -> Option<String> {
         match v? {
-            Value::Str(s) => Some(s.to_string()),
-            Value::ObjectPath(p) => Some(p.to_string()),
-            Value::Value(inner) => value_str(Some(inner)),
+            Variant::Str(s) => Some(s.to_string()),
+            Variant::ObjectPath(p) => Some(p.to_string()),
+            Variant::Variant(inner) => value_str(Some(inner)),
             _ => None,
         }
     }
 
-    fn value_i64(v: &Value<'_>) -> Option<i64> {
+    pub(super) fn value_i64(v: &Variant<'_>) -> Option<i64> {
         match v {
-            Value::I64(n) => Some(*n),
-            Value::U64(n) => Some((*n).min(i64::MAX as u64) as i64),
-            Value::I32(n) => Some(i64::from(*n)),
-            Value::U32(n) => Some(i64::from(*n)),
-            Value::Value(inner) => value_i64(inner),
+            Variant::I64(n) => Some(*n),
+            Variant::U64(n) => Some((*n).min(i64::MAX as u64) as i64),
+            Variant::I32(n) => Some(i64::from(*n)),
+            Variant::U32(n) => Some(i64::from(*n)),
+            Variant::Variant(inner) => value_i64(inner),
             _ => None,
         }
     }
 
-    fn dict_get<'a>(dict: &'a zbus::zvariant::Dict<'a, 'a>, key: &str) -> Option<&'a Value<'a>> {
-        dict.iter().find(|(k, _)| matches!(k, Value::Str(s) if s.as_str() == key)).map(|(_, v)| v)
+    fn dict_get<'a>(dict: &'a Dict<'a, 'a>, key: &str) -> Option<&'a Variant<'a>> {
+        dict.iter().find(|(k, _)| matches!(k, Variant::Str(s) if s.as_str() == key)).map(|(_, v)| v)
     }
 
-    fn dict_str(dict: &zbus::zvariant::Dict<'_, '_>, key: &str) -> Option<String> {
+    pub(super) fn dict_str(dict: &Dict<'_, '_>, key: &str) -> Option<String> {
         value_str(dict_get(dict, key))
     }
 
-    fn dict_micros(dict: &zbus::zvariant::Dict<'_, '_>, key: &str) -> Option<Duration> {
+    fn dict_micros(dict: &Dict<'_, '_>, key: &str) -> Option<Duration> {
         value_i64(dict_get(dict, key)?).map(micros_to_duration)
     }
 
-    fn dict_artist(dict: &zbus::zvariant::Dict<'_, '_>) -> Option<String> {
+    pub(super) fn dict_artist(dict: &Dict<'_, '_>) -> Option<String> {
         let val = dict_get(dict, "xesam:artist")?;
         match val {
-            Value::Array(arr) => {
+            Variant::Array(arr) => {
                 let parts: Vec<String> = arr.iter().filter_map(|v| value_str(Some(v))).filter(|s| !s.is_empty()).collect();
                 (!parts.is_empty()).then(|| parts.join(", "))
             }
@@ -1169,5 +1173,27 @@ mod tests {
         assert_eq!(pick_player_index(&paused_only, Some("org.mpris.MediaPlayer2.a")), Some(0));
         let empty_stopped = [snap("org.mpris.MediaPlayer2.brave", Status::Stopped, "")];
         assert_eq!(pick_player_index(&empty_stopped, None), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mpris_variant_helpers_unwrap_nested_variants_and_dicts() {
+        use mpris::{dict_artist, dict_str, value_i64, value_str};
+        use zbus::{Dict, ObjectPath, Signature, Variant};
+
+        let nested_str = Variant::Variant(Box::new(Variant::from("Track")));
+        assert_eq!(value_str(Some(&nested_str)).as_deref(), Some("Track"));
+        assert_eq!(value_str(Some(&Variant::from(ObjectPath::from_static_str_unchecked("/org/mpris/Track/1")))).as_deref(), Some("/org/mpris/Track/1"));
+        assert_eq!(value_i64(&Variant::Variant(Box::new(Variant::from(42u32)))), Some(42));
+        assert_eq!(value_i64(&Variant::from(u64::MAX)), Some(i64::MAX));
+
+        let mut meta = Dict::new(&Signature::Str, &Signature::Variant);
+        meta.add("xesam:title", Variant::from("Song")).unwrap();
+        assert_eq!(dict_str(&meta, "xesam:title").as_deref(), Some("Song"));
+
+        // `dict_artist` expects an unwrapped `Variant::Array` (it does not unwrap `Variant::Variant`).
+        let mut artists = Dict::new(&Signature::Str, &Signature::array(Signature::Str));
+        artists.add("xesam:artist", vec!["Artist A", "", "Artist B"]).unwrap();
+        assert_eq!(dict_artist(&artists).as_deref(), Some("Artist A, Artist B"));
     }
 }

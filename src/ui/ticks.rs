@@ -212,6 +212,12 @@ impl App {
                 at(due);
             }
         }
+        if let Some(t) = self.closed_marquee_tick(now) {
+            at(t);
+        }
+        if let Some(t) = self.player_marquee_tick(now) {
+            at(t);
+        }
         if let Some(wait) = self.prayer_minute_tick() {
             at(now + wait);
         }

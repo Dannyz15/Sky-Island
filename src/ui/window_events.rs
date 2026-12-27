@@ -6,8 +6,12 @@ impl App {
     /// The mouse came onto the notch.
     pub(super) fn on_cursor_entered(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
+        let was_inside = self.pointer.inside;
         self.pointer.inside = true;
         self.pointer.leave_at = None;
+        if !was_inside {
+            self.pointer.wheel_guard.unlock();
+        }
         // With "Open the notch" on Click, resting on it does nothing, except to bring an auto-hidden
         // island back into view.
         let waits_for_click = self.settings.open_on_click && self.spring.tuck_t < 0.1;
@@ -36,6 +40,7 @@ impl App {
         let gap = crate::glass::gap(self.settings.look) * self.ui_scale();
         let position = PhysicalPosition::new(position.x - ear, position.y - gap);
         self.pointer.cursor = (position.x, position.y);
+        self.pointer.wheel_guard.moved(self.pointer_anchor());
         if self.play.scrub.is_some() {
             let s = self.ui_scale();
             self.play.scrub = Some(self.scrub_at((position.x / s) as f32));
@@ -66,6 +71,9 @@ impl App {
             self.last_tick = Instant::now();
             self.request_redraw();
         } else {
+            if self.spring.progress >= 0.9 {
+                self.pointer.wheel_guard.unlock();
+            }
             self.pointer.down = true;
             self.strike();
             self.click();
@@ -159,7 +167,7 @@ impl App {
             return;
         }
         let s = self.ui_scale() as f32;
-        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let dir = if dy > 0.0 { 1 } else { -1 };
         if self.showing_focus() {
             if self.wheel_focus(cx, cy, dir) {
@@ -178,7 +186,7 @@ impl App {
     /// The wheel scrolls the lyrics.
     pub(super) fn wheel_lyrics(&mut self, delta: MouseScrollDelta) {
         let s = self.ui_scale() as f32;
-        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let lines = match &self.lyric.state {
             LyricsState::Found(l) => l.len(),
             _ => 0,
@@ -199,7 +207,7 @@ impl App {
     pub(super) fn wheel_editor(&mut self, delta: MouseScrollDelta) {
         let dy = wheel(&delta, 1.0, 1.0);
         let s = self.ui_scale() as f32;
-        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         if dy != 0.0 && self.edit.editor.wheel(cx, cy, if dy > 0.0 { 1 } else { -1 }, clock_now()) {
             self.request_redraw();
         }

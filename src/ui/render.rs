@@ -63,7 +63,7 @@ impl App {
         if self.spring.progress < 0.9 || !self.pointer.hovered {
             return false;
         }
-        let (x, y) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (x, y) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let on = x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3;
         if on {
             self.touching.set(true);
@@ -240,13 +240,21 @@ impl App {
         let ov = smoothstep(self.notices.t.clamp(0.0, 1.0) as f32);
         let collapsed_alpha = closed_fade * (1.0 - ov);
         let notice_alpha = ov * closed_fade;
-        self.draw_closed_content(&mut pixmap, s, fw, collapsed_alpha, notice_alpha);
-        self.draw_horizon(&mut pixmap, s, fw, collapsed_alpha);
+        let music_edge = self.draw_closed_content(&mut pixmap, s, fw, collapsed_alpha, notice_alpha);
         self.draw_spark(&mut pixmap, s);
 
         // Put what is on the notch in the middle of the window, over its body.
         let Some(mut out) = body.or_else(|| Pixmap::new(full_w.get(), h.get())) else { return };
         gfx::blit_over(&mut out, &pixmap, ear as i32, gap as i32);
+        let horizon = self.spring.peek_t.clamp(0.0, 1.0) as f32 * collapsed_alpha > 0.01;
+        if music_edge.is_some() || horizon {
+            let (stretch, drop) = self.body_motion(s, room as f32);
+            let shape = crate::glass::Shape::new(full_w.get() as f32, h.get() as f32 - room as f32, s, ear, gap as f32, stretch, drop);
+            if let Some(strength) = music_edge {
+                self.draw_music_edge(&mut out, &shape, s, gap as f32, ch.get() as f32, constellation::tone(constellation::LIGHT, strength));
+            }
+            self.draw_horizon(&mut out, &shape, s, gap as f32, ch.get() as f32, collapsed_alpha);
+        }
 
         #[cfg(target_os = "linux")]
         if let Some(wl) = &self.wayland {
@@ -287,8 +295,9 @@ impl App {
     /// What the closed notch shows on top of its body: the countdown while the timer runs, else the clock or the eyes,
     /// with the constellation and the song's name while a song plays, and then a system notice (volume, battery...) in the compact
     /// notch. `s` is the scale it is drawn at and `fw` the width of the notch's picture. Used for the real notch and for
-    /// the copies of it on the other screens.
-    pub(crate) fn draw_closed_content(&self, pixmap: &mut Pixmap, s: f32, fw: f32, collapsed_alpha: f32, notice_alpha: f32) {
+    /// the copies of it on the other screens. Returns the music edge light's strength to draw after `blit_over`.
+    pub(crate) fn draw_closed_content(&self, pixmap: &mut Pixmap, s: f32, fw: f32, collapsed_alpha: f32, notice_alpha: f32) -> Option<f32> {
+        let mut music_edge = None;
         if collapsed_alpha > 0.0 {
             if let (Some(left), Some(font)) = (self.countdown_remaining(Instant::now()), &self.font) {
                 let text = fmt_remaining(left);
@@ -297,11 +306,12 @@ impl App {
             } else {
                 self.draw_companion(pixmap, s, collapsed_alpha, fw);
             }
-            self.draw_closed_music(pixmap, s, collapsed_alpha, fw);
+            music_edge = self.draw_closed_music(pixmap, s, collapsed_alpha, fw);
         }
         if let (true, Some(notice)) = (notice_alpha > 0.02, &self.notices.current) {
             self.draw_notice(pixmap, notice, s, notice_alpha, fw);
         }
+        music_edge
     }
 
     /// The closed notch as a finished picture (the flares on its sides included) for a screen that is drawn at scale
@@ -318,7 +328,7 @@ impl App {
         let gap = (crate::glass::gap(look) as f32 * s).round() as u32;
         let mut pixmap = Pixmap::new(w, h)?;
         pixmap.fill(Color::TRANSPARENT);
-        self.draw_closed_content(&mut pixmap, s, w as f32, (1.0 - ov) as f32, ov as f32);
+        let music_edge = self.draw_closed_content(&mut pixmap, s, w as f32, (1.0 - ov) as f32, ov as f32);
         let mut out = Pixmap::new(full_w, h + gap)?;
         // Nothing is copied from behind the copies; their glass shows a plain dark (or light) background.
         let g = crate::glass::Glass {
@@ -338,6 +348,10 @@ impl App {
         };
         crate::glass::paint(&mut out, &g);
         gfx::blit_over(&mut out, &pixmap, ear as i32, gap as i32);
+        if let Some(strength) = music_edge {
+            let shape = crate::glass::Shape::new(full_w as f32, h as f32 + gap as f32, s, ear, gap as f32, 0.0, 0.0);
+            self.draw_music_edge(&mut out, &shape, s, gap as f32, h as f32, constellation::tone(constellation::LIGHT, strength));
+        }
         Some(out)
     }
 
@@ -386,6 +400,13 @@ impl App {
         Some(pm)
     }
 
+    /// The notch's liquid stretch and notice drop shared by the body and the outline light so they match.
+    fn body_motion(&self, s: f32, room: f32) -> (f32, f32) {
+        let stretch = (self.spring.progress_v.abs() / 10.0).min(1.0) as f32;
+        let drop = (self.drop_hang() as f32 * s).min((room - 1.0).max(0.0));
+        (stretch, drop)
+    }
+
     /// Paint the body of the notch with its stars and its shadow.
     #[allow(clippy::too_many_arguments)]
     fn paint_body(
@@ -404,7 +425,7 @@ impl App {
         let accent = constellation::LIGHT;
         let mut pm = Pixmap::new(size.0, size.1)?;
         // While the notch moves fast its corners grow rounder, like a liquid.
-        let stretch = (self.spring.progress_v.abs() / 10.0).min(1.0) as f32;
+        let (stretch, drop) = self.body_motion(s, room);
         let g = crate::glass::Glass {
             look,
             light: self.light(),
@@ -418,7 +439,7 @@ impl App {
             // The tab's colour rises in the glass, not in a notch with no glass.
             wash: (open > 0.0 && look.glassy_controls()).then_some((accent, open)),
             room,
-            drop: (self.drop_hang() as f32 * s).min((room - 1.0).max(0.0)),
+            drop,
             clear: self.settings.glass_clear as u8,
         };
         crate::glass::paint(&mut pm, &g);
@@ -474,7 +495,7 @@ impl App {
         // Between two tabs the old view slides away and fades out first, and the new one comes in from the side its tab is
         // on. The round corners of the notch cut them off.
         let width = size.0 as f32;
-        let up = -(TAB_SHIFT * s).round() as i32;
+        let down = (TAB_SHIFT * s).round() as i32;
         let r = (size.1 as f32 / 2.0).min(28.0 * s);
         let inset = |y: i32| {
             let in_corner = r - (size.1 as f32 - y as f32 - 0.5);
@@ -495,13 +516,13 @@ impl App {
             }
             if let Some(layer) = kept.as_ref() {
                 let middle = (width - layer.width() as f32) / 2.0;
-                gfx::slide_over(pm, layer, (middle - self.switch.dir * width * 0.16 * t, up), 1.0 - gone, everything.clone(), inset);
+                gfx::slide_over(pm, layer, (middle - self.switch.dir * width * 0.16 * t, down), 1.0 - gone, everything.clone(), inset);
             }
         }
         let Some(mut layer) = Pixmap::new(size.0, size.1) else { return };
         self.draw_view_in_place(&mut layer, s, alpha, self.view);
         if self.switch.prev.is_none() || !moving {
-            gfx::slide_over(pm, &layer, (dx * s, up), 1.0, everything, inset);
+            gfx::slide_over(pm, &layer, (dx * s, down), 1.0, everything, inset);
             return;
         }
         // The rows of a list come in one a little after the other; everything else in one piece.
@@ -509,10 +530,10 @@ impl App {
         for (i, top) in std::iter::once(0.0).chain(tops.iter().copied()).enumerate() {
             let late = 0.05 * i as f32;
             let t = ((t - late) / (1.0 - 0.05 * tops.len() as f32)).clamp(0.0, 1.0);
-            let from = if i == 0 { 0 } else { ((top - TAB_SHIFT) * s).round() as i32 };
-            let to = tops.get(i).map_or(size.1 as i32, |next| ((next - TAB_SHIFT) * s).round() as i32);
+            let from = if i == 0 { 0 } else { ((top + TAB_SHIFT) * s).round() as i32 };
+            let to = tops.get(i).map_or(size.1 as i32, |next| ((next + TAB_SHIFT) * s).round() as i32);
             let slide = self.switch.dir * width * 0.2 * (1.0 - t);
-            gfx::slide_over(pm, &layer, (dx * s + slide, up), between_soft(t, 0.15, 0.95), from..to, inset);
+            gfx::slide_over(pm, &layer, (dx * s + slide, down), between_soft(t, 0.15, 0.95), from..to, inset);
         }
     }
 
@@ -527,11 +548,11 @@ impl App {
         }
     }
 
-    /// A view, drawn a little higher than it is laid out so the tab bar fits under it.
+    /// A view, drawn a little lower than it is laid out so the tab bar fits above it.
     fn draw_view(&self, pm: &mut Pixmap, s: f32, alpha: f32, view: View) {
         let Some(mut layer) = Pixmap::new(pm.width(), pm.height()) else { return };
         self.draw_view_in_place(&mut layer, s, alpha, view);
-        gfx::blit_over(pm, &layer, 0, -(TAB_SHIFT * s).round() as i32);
+        gfx::blit_over(pm, &layer, 0, (TAB_SHIFT * s).round() as i32);
     }
 
     fn draw_view_in_place(&self, pm: &mut Pixmap, s: f32, alpha: f32, view: View) {

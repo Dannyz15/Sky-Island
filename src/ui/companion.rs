@@ -3,6 +3,35 @@
 
 use crate::*;
 
+/// Half-width reserved for the eyes on the closed notch.
+pub(crate) const EYE_HALF: f32 = 20.0;
+
+/// The greeting text beside the waking eyes: where it starts from their middle and its size.
+pub(crate) const HI_TEXT: &str = "hi!";
+pub(crate) const HI_X: f32 = 28.0;
+pub(crate) const HI_PX: f32 = 11.0;
+
+/// The sleeping "z" and "Z" beside the eyes: horizontal start of "z", their font sizes, and the gap between them.
+pub(crate) const Z_SMALL_X: f32 = 26.0;
+pub(crate) const Z_SMALL_PX: f32 = 9.0;
+pub(crate) const Z_BIG_PX: f32 = 11.0;
+pub(crate) const Z_GAP: f32 = 3.0;
+/// Room kept between the top of the big "Z" and the top edge of the notch.
+const Z_TOP_MARGIN: f32 = 3.0;
+
+/// Where the big "Z" starts to the right of the eyes' middle, leaving a clear gap after the small "z".
+pub(crate) fn z_big_x(font: &Font) -> f32 {
+    Z_SMALL_X + text_width(font, "z", Z_SMALL_PX) + Z_GAP
+}
+
+/// Baselines (in pixels) for the sleeping "z" and "Z", keeping the top of "Z" at least 3 logical pixels below
+/// the notch's top edge even when the minimal notch is shorter.
+pub(crate) fn z_baselines(font: &Font, cy: f32, s: f32) -> (f32, f32) {
+    let m = font.metrics('Z', Z_BIG_PX * s);
+    let z_big_top = m.height as f32 + m.ymin as f32;
+    (cy + 2.0 * s, (cy - 2.0 * s).max(Z_TOP_MARGIN * s + z_big_top))
+}
+
 pub(crate) const GREETING: Duration = Duration::from_millis(1600);
 
 /// How long the closed notch shows the eyes after an Eye style is picked, so the choice can be seen.
@@ -267,7 +296,7 @@ impl App {
             for x in [left, right] {
                 eyes::draw_resting(pm, style, x, cy, s, a, true);
             }
-            draw_text(pm, font, "hi!", cx + 28.0 * s, cy + 4.0 * s, 11.0 * s, white, 30.0 * s);
+            draw_text(pm, font, HI_TEXT, cx + HI_X * s, cy + 4.0 * s, HI_PX * s, white, 30.0 * s);
             return;
         }
 
@@ -289,9 +318,10 @@ impl App {
                     eyes::draw_resting(pm, style, x, cy, s, a, false);
                 }
                 let grey = [160, 160, 165, a];
-                draw_text(pm, font, "z", cx + 26.0 * s, cy + 2.0 * s, 9.0 * s, grey, 12.0 * s);
+                let (z_small_y, z_big_y) = z_baselines(font, cy, s);
+                draw_text(pm, font, "z", cx + Z_SMALL_X * s, z_small_y, Z_SMALL_PX * s, grey, 12.0 * s);
                 if self.eyes.zz_frame {
-                    draw_text(pm, font, "Z", cx + 34.0 * s, cy - 5.0 * s, 11.0 * s, grey, 14.0 * s);
+                    draw_text(pm, font, "Z", cx + z_big_x(font) * s, z_big_y, Z_BIG_PX * s, grey, 14.0 * s);
                 }
             }
             _ if self.settings.show_clock => {

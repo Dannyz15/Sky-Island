@@ -40,7 +40,7 @@ type Backdrop = ((u32, u32, bool, u32), Pixmap);
 /// Where the content sits across the notch.
 const MARGIN: f32 = 18.0;
 const WIDTH: f32 = 384.0;
-/// Where the first card starts, in the view's own coordinates (the view is drawn `TAB_SHIFT` higher than laid out).
+/// Where the first card starts, in the view's own coordinates (the view is drawn `TAB_SHIFT` lower than laid out).
 const TOP: f32 = 38.0;
 const GAP: f32 = 8.0;
 /// The gauge cards.
@@ -122,7 +122,7 @@ fn plan(cards: usize, drives: usize) -> Plan {
 
 /// How much taller than the normal notch the view needs the notch to be, for content that ends at `end`.
 fn extra_height(end: f32) -> f32 {
-    (end + TAB_BOTTOM - TAB_SHIFT + 6.0 - EXPANDED.1 as f32).max(0.0)
+    (end + TAB_SHIFT + 8.0 - EXPANDED.1 as f32).max(0.0)
 }
 
 /// The points of a line through `values` (oldest first, each 0.0 to 1.0) for a graph `step` apart whose right edge is
@@ -556,6 +556,9 @@ mod tests {
         assert!(extra_height(plan(2, 0).end) > 0.0, "no drive found still shows one row");
         let p = plan(4, 6);
         assert!(p.graph.1 + p.graph.3 < p.storage_y && p.storage_y < p.end, "the parts follow one another");
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        assert!(TOP >= top + 4.0, "the first card starts below the tab bar");
+        assert!(p.end + TAB_SHIFT <= EXPANDED.1 as f32 + extra_height(p.end) - 8.0, "the last drive stays clear of the bottom edge");
         assert!(extra_height(p.end) < 700.0, "even the fullest dashboard stays a sensible height");
     }
 

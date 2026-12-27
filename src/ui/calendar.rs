@@ -386,8 +386,11 @@ mod tests {
     #[test]
     fn the_month_the_ring_and_the_tasks_do_not_overlap() {
         let (cx, cy, r) = CAL_RING;
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
         assert!(CAL_GRID.0 + 7.0 * CAL_CELL.0 < cx - r - 4.0 && cx + r + 6.0 < CAL_PANEL_X - 4.0);
         assert!(CAL_PANEL_X + CAL_PANEL_W + 4.0 <= EXPANDED.0 as f32 - 8.0);
-        assert!(cy - r > TAB_SHIFT && CAL_ROWS_Y + CAL_ROW_H * CAL_VISIBLE as f32 <= CAL_ADD.1);
+        assert!(CAL_PREV.1 >= top + 4.0 && cy - r > top + 4.0 && CAL_ROWS_Y + CAL_ROW_H * CAL_VISIBLE as f32 <= CAL_ADD.1);
+        assert!(CAL_GRID.1 + 6.0 * CAL_CELL.1 <= bottom && CAL_ADD.1 + CAL_ADD.3 <= bottom);
     }
 }
