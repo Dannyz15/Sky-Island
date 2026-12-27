@@ -49,17 +49,17 @@ impl ksni::Tray for LinuxTray {
         self.icons.clone()
     }
 
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _xdg_token: Option<String>) {
         self.emit("settings");
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::StandardItem;
         vec![
-            StandardItem { label: "Settings\u{2026}".into(), activate: Box::new(|this: &mut Self| this.emit("settings")), ..Default::default() }.into(),
+            StandardItem { label: "Settings\u{2026}".into(), activate: Box::new(|this: &mut Self, _xdg_token| this.emit("settings")), ..Default::default() }.into(),
             ksni::MenuItem::Separator,
-            StandardItem { label: "About Sky Island".into(), activate: Box::new(|this: &mut Self| this.emit("about")), ..Default::default() }.into(),
-            StandardItem { label: "Exit".into(), activate: Box::new(|this: &mut Self| this.emit("quit")), ..Default::default() }.into(),
+            StandardItem { label: "About Sky Island".into(), activate: Box::new(|this: &mut Self, _xdg_token| this.emit("about")), ..Default::default() }.into(),
+            StandardItem { label: "Exit".into(), activate: Box::new(|this: &mut Self, _xdg_token| this.emit("quit")), ..Default::default() }.into(),
         ]
     }
 }

@@ -14,10 +14,6 @@ yanked = "deny"
 unmaintained = "all"
 ignore = [
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained, with no known flaw. fontdue uses it, and the fonts it reads come from this PC. Revisit when fontdue moves to another parser." },
-    # Linux only, and not a flaw: zbus 6 took these three in, so they get no more versions of their own.
-    { id = "RUSTSEC-2026-0370", reason = "zvariant comes with zbus 5. Remove when the app moves to zbus 6." },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names comes with zbus 5. Remove when the app moves to zbus 6." },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive comes with zbus 5. Remove when the app moves to zbus 6." },
 ]
 
 [licenses]

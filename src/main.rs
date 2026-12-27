@@ -5,6 +5,8 @@
 mod appicon;
 mod calendar;
 mod clipboard;
+#[cfg(target_os = "linux")]
+mod dbus;
 mod dragdrop;
 mod edge;
 mod editor;
