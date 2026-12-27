@@ -1,0 +1,74 @@
+name: CodeQL
+
+# GitHub's own security scan of this project's code (CodeQL): on every pull request, on every push to main, and once a
+# week, because the scan learns new problems while the code stands still. What it finds is listed under Security > Code
+# scanning. The crates are checked by cargo-deny in ci.yml; this looks at our own code.
+#
+# GitHub's "default setup" is not used: it scans on Linux only, where the Windows half of the code is left out.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: scan (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            language: rust
+            os: windows-latest
+          - name: linux
+            language: rust
+            os: ubuntu-latest
+          # The workflows in this folder.
+          - name: workflows
+            language: actions
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # To hand the results to Security > Code scanning.
+      security-events: write
+    steps:
+      # Every action is pinned to an exact commit: a tag can be moved to other code, a commit cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The compiler from rust-toolchain.toml, and the source of its standard library, which the scan reads.
+      - name: Rust
+        if: matrix.language == 'rust'
+        run: rustup component add rust-src
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          db-location: ${{ runner.temp }}/codeql-db
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}/${{ matrix.name }}
+      # When the scan cannot load the project it only warns, reads each file on its own and finds nothing. That looks
+      # like a clean result, so it is made to fail here.
+      - name: The project was really loaded
+        if: matrix.language == 'rust'
+        shell: bash
+        run: |
+          db="$RUNNER_TEMP/codeql-db"
+          if grep -rq --include='*.log' 'failed to load workspace' "$db"; then
+            echo "::error::CodeQL could not load the project, so its result means nothing. Run the job again."
+            exit 1
+          fi
+          if ! grep -rq --include='*.log' 'total duration (CrateGraph)' "$db"; then
+            echo "::error::The logs do not show that CodeQL loaded the project."
+            exit 1
+          fi
+          echo "The project was loaded."
