@@ -35,6 +35,38 @@ const MIN_GAP: Duration = Duration::from_secs(1);
 /// A song LRCLIB had no lyrics for is not asked about again for this long (at most `MAX_MISSES` songs are kept).
 const MISS_KEEP: Duration = Duration::from_secs(300);
 const MAX_MISSES: usize = 32;
+/// How far the length of a song from the looser search may be from what plays: a music video can have a longer start
+/// or end than the song. Without an artist the title alone says little, so the length has to fit closely.
+const LENGTH_GAP: u64 = 30;
+const LENGTH_GAP_NO_ARTIST: u64 = 5;
+/// Two lengths this close are the same version of a song (LRCLIB's own exact match uses it too).
+const SAME_LENGTH: u64 = 2;
+/// Sites and apps for films and videos. Some of them do not tell the browser what plays, so their own name arrives as
+/// the title.
+const SITES: [&str; 22] = [
+    "netflix",
+    "youtube",
+    "disney+",
+    "prime video",
+    "amazon prime video",
+    "hulu",
+    "hbo max",
+    "apple tv",
+    "apple tv+",
+    "paramount+",
+    "peacock",
+    "crunchyroll",
+    "viu",
+    "iqiyi",
+    "wetv",
+    "tonton",
+    "sooka",
+    "twitch",
+    "vimeo",
+    "dailymotion",
+    "facebook",
+    "tiktok",
+];
 
 /// `s` cut to at most `max_chars` characters, on a character boundary.
 pub(crate) fn clip(s: &str, max_chars: usize) -> &str {
@@ -128,6 +160,13 @@ fn worker() {
 fn run(job: Job, last_online: &mut Option<Instant>) {
     let Job { serial, key, title, artist, duration, online, proxy } = job;
     let superseded = || LATEST.load(Ordering::SeqCst) != serial;
+    // Before the saved lyrics too: an earlier version may have saved a wrong song under the site's name.
+    if only_a_site(&title, &artist) {
+        if !superseded() {
+            let _ = proxy.send_event(UserEvent::Lyrics { key, fetched: Fetched::NotFound, online });
+        }
+        return;
+    }
     let cached = cache_key(&key, duration);
     let miss = format!("{key}|{}", duration.as_secs());
     let looked = match cached.as_deref().and_then(load_cached) {
@@ -168,6 +207,29 @@ fn run(job: Job, last_online: &mut Option<Instant>) {
     let _ = proxy.send_event(UserEvent::Lyrics { key, fetched, online });
 }
 
+/// Whether `s` is a web address ("www.netflix.com"), which a browser can give as the artist when a page names none.
+fn is_address(s: &str) -> bool {
+    let s = s.trim();
+    s.contains("://") || (!s.contains(char::is_whitespace) && s.to_lowercase().starts_with("www.")) || {
+        let mut parts = s.rsplit('.');
+        let end = parts.next().unwrap_or_default();
+        parts.next().is_some_and(|name| !name.is_empty()) && ["com", "net", "org", "tv", "my"].contains(&end.to_lowercase().as_str()) && !s.contains(char::is_whitespace)
+    }
+}
+
+/// The artist, or nothing when what came is only the address of the page.
+fn real_artist(artist: &str) -> &str {
+    let artist = artist.trim_end_matches(" - Topic").trim();
+    if is_address(artist) { "" } else { artist }
+}
+
+/// Whether the player only gave the name of its site (Netflix does), so there is no song to look up.
+fn only_a_site(title: &str, artist: &str) -> bool {
+    let is_site = |s: &str| SITES.contains(&s.trim().to_lowercase().as_str());
+    let artist = real_artist(artist);
+    (is_site(title) || is_address(title)) && (artist.is_empty() || is_site(artist))
+}
+
 fn recently_missed(song: &str) -> bool {
     let mut misses = locked(&MISSES);
     misses.retain(|(_, when)| when.elapsed() < MISS_KEEP);
@@ -204,7 +266,7 @@ fn means_down(e: &ureq::Error) -> bool {
 
 fn fetch(title: &str, artist: &str, duration: Duration, superseded: &dyn Fn() -> bool) -> Looked {
     let agent: ureq::Agent = ureq::Agent::config_builder().https_only(true).timeout_global(Some(Duration::from_secs(8))).build().into();
-    let artist = artist.trim_end_matches(" - Topic").trim();
+    let artist = real_artist(artist);
 
     let mut req = agent.get(format!("{API}/get")).header("User-Agent", concat!("Sky-Island/", env!("CARGO_PKG_VERSION"))).query("track_name", title).query("artist_name", artist);
     if !duration.is_zero() {
@@ -225,18 +287,40 @@ fn fetch(title: &str, artist: &str, duration: Duration, superseded: &dyn Fn() ->
     if superseded() {
         return Looked::Superseded;
     }
+    // A title alone, without an artist or a length to compare, would only be a guess.
+    if artist.is_empty() && duration.is_zero() {
+        return Looked::NotFound;
+    }
     // Titles from browsers are often messy; fall back to a looser search.
     let results = agent
         .get(format!("{API}/search"))
         .header("User-Agent", concat!("Sky-Island/", env!("CARGO_PKG_VERSION")))
-        .query("q", format!("{title} {artist}"))
+        .query("q", format!("{title} {artist}").trim())
         .call()
         .and_then(|mut r| r.body_mut().read_limited_json());
     match results {
-        Ok(v) => v.as_array().and_then(|list| list.iter().find_map(synced)).map_or(Looked::NotFound, Looked::Found),
+        Ok(v) => v.as_array().and_then(|list| best_match(list, artist, duration)).map_or(Looked::NotFound, Looked::Found),
         Err(e) if means_down(&e) => Looked::Unreachable,
         Err(_) => Looked::NotFound,
     }
+}
+
+/// The lyrics from the looser search that fit what plays. The search answers with anything that shares the words, so a
+/// song of another length is another song: the first one of the same length is taken, else the closest that is near
+/// enough. Without a known length the first one is taken, and looked at again once the length is there.
+fn best_match(list: &[Value], artist: &str, duration: Duration) -> Option<String> {
+    if duration.is_zero() {
+        return list.iter().find_map(synced);
+    }
+    let most = if artist.is_empty() { LENGTH_GAP_NO_ARTIST } else { LENGTH_GAP };
+    let gap = |v: &Value| {
+        let length = v.get("duration")?.as_f64().filter(|d| (0.0..=MAX_STAMP_SECS).contains(d))?;
+        Some((length.round() as u64).abs_diff(duration.as_secs()))
+    };
+    let mut near: Vec<(u64, String)> = list.iter().filter_map(|v| Some((gap(v).filter(|g| *g <= most)?, synced(v)?))).collect();
+    // The sort keeps the search's own order for equal gaps, and lengths that are as good as the same count as equal.
+    near.sort_by_key(|(gap, _)| if *gap <= SAME_LENGTH { 0 } else { *gap });
+    near.into_iter().next().map(|(_, lrc)| lrc)
 }
 
 fn synced(v: &Value) -> Option<String> {
@@ -472,6 +556,83 @@ mod tests {
         assert!(synced(&edge).is_some());
         assert_eq!(synced(&serde_json::json!({ "syncedLyrics": "   " })), None);
         assert_eq!(synced(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn a_site_that_only_gives_its_own_name_is_not_a_song() {
+        for (title, artist) in [
+            ("Netflix", ""),
+            ("netflix ", " "),
+            ("Netflix", "www.netflix.com"),
+            ("Netflix", "netflix.com"),
+            ("Netflix", "https://www.netflix.com/watch/1"),
+            ("Netflix", "Netflix"),
+            ("www.netflix.com", ""),
+            ("Disney+", ""),
+        ] {
+            assert!(only_a_site(title, artist), "{title} | {artist}");
+        }
+        for (title, artist) in [
+            ("Netflix", "DIVINE"),
+            ("Netflix Trip", ""),
+            ("Yellow", ""),
+            ("Yellow", "Coldplay"),
+            ("Coldplay - Yellow (Official Video)", "www.youtube.com"),
+            ("Mr. Brightside", ""),
+            ("", ""),
+        ] {
+            assert!(!only_a_site(title, artist), "{title} | {artist}");
+        }
+    }
+
+    #[test]
+    fn the_address_of_a_page_is_not_an_artist() {
+        for address in ["www.netflix.com", "netflix.com", "https://example.org/a", "twitch.tv", "WWW.YouTube.com"] {
+            assert_eq!(real_artist(address), "", "{address}");
+        }
+        for name in ["Coldplay", "will.i.am", "R.E.M.", "Ayase / YOASOBI", "M.I.A.", "Dr. Dre", "S.H.E", "fun."] {
+            assert_eq!(real_artist(name), name);
+        }
+        assert_eq!(real_artist("Coldplay - Topic"), "Coldplay");
+    }
+
+    #[test]
+    fn the_looser_search_only_takes_a_song_of_about_the_same_length() {
+        let song = |name: &str, secs: f64| serde_json::json!({ "duration": secs, "syncedLyrics": format!("[00:01.00] {name}") });
+        let pick = |list: &[Value], artist: &str, secs: u64| best_match(list, artist, Duration::from_secs(secs)).map(|l| l.replace("[00:01.00] ", ""));
+        let list = [song("other", 161.0), song("video", 272.4), song("exact", 266.0), song("exact again", 267.0)];
+        assert_eq!(pick(&list, "A", 3000), None, "an episode is no song");
+        assert_eq!(pick(&list, "A", 267).as_deref(), Some("exact"), "the first of the same length, in the search's order");
+        assert_eq!(pick(&list, "A", 290).as_deref(), Some("video"), "a music video with a longer end: the closest");
+        assert_eq!(pick(&list, "", 290), None, "no artist: the length must fit closely");
+        assert_eq!(pick(&list, "", 164).as_deref(), Some("other"));
+        assert_eq!(pick(&list, "A", 0).as_deref(), Some("other"), "no length yet: the first, as before");
+        // Results without lyrics or without a usable length are passed over.
+        let odd = [serde_json::json!({ "duration": 200, "syncedLyrics": null }), serde_json::json!({ "syncedLyrics": "[00:01.00] x" }), song("bad", -5.0), song("good", 201.0)];
+        assert_eq!(pick(&odd, "A", 200).as_deref(), Some("good"));
+        assert_eq!(pick(&[], "A", 200), None);
+    }
+
+    /// Asks the real LRCLIB: run by hand with `cargo test lrclib -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the internet"]
+    fn lrclib_finds_real_songs_and_nothing_for_a_film() {
+        let look = |title: &str, artist: &str, secs: u64| {
+            thread::sleep(MIN_GAP);
+            matches!(fetch(title, artist, Duration::from_secs(secs), &|| false), Looked::Found(_))
+        };
+        for (title, artist, secs) in [
+            ("Yellow", "Coldplay", 267),
+            ("Yellow", "Coldplay - Topic", 267),
+            ("Coldplay - Yellow (Official Video)", "Coldplay", 273),
+            ("Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)", "Rick Astley", 214),
+            ("YOASOBI\u{300C}\u{591C}\u{306B}\u{99C6}\u{3051}\u{308B}\u{300D} Official Music Video", "Ayase / YOASOBI", 275),
+            ("Coldplay - Yellow", "", 267),
+        ] {
+            assert!(look(title, artist, secs), "{title} | {artist}");
+        }
+        assert!(!look("Netflix", "", 3000), "an episode");
+        assert!(!look("Netflix", "", 0), "an episode whose length is not known yet");
     }
 
     fn file(name: &str, age_secs: u64, len: u64) -> (PathBuf, SystemTime, u64) {
