@@ -635,7 +635,7 @@ mod linux {
             if idx == 0 {
                 return None;
             }
-            let face_ref = &*face;
+            let face_ref = face.as_ref()?;
             let scalable = (face_ref.face_flags & FT_FACE_FLAG_SCALABLE) != 0;
             let mut strike_px: Option<i32> = None;
             let load_flags = if scalable {
@@ -669,11 +669,8 @@ mod linux {
             if (state.api.load_glyph)(face, idx, load_flags) != 0 {
                 return None;
             }
-            let slot = (*face).glyph;
-            if slot.is_null() {
-                return None;
-            }
-            let slot_ref = &*slot;
+            // Read again, because loading the glyph has just filled it in.
+            let slot_ref = face.as_ref()?.glyph.as_ref()?;
             let sw = slot_ref.bitmap.width as usize;
             let sh = slot_ref.bitmap.rows as usize;
             let coverage = extract_coverage(&slot_ref.bitmap)?;
