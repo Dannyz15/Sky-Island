@@ -240,13 +240,21 @@ impl App {
         let ov = smoothstep(self.notices.t.clamp(0.0, 1.0) as f32);
         let collapsed_alpha = closed_fade * (1.0 - ov);
         let notice_alpha = ov * closed_fade;
-        self.draw_closed_content(&mut pixmap, s, fw, collapsed_alpha, notice_alpha);
-        self.draw_horizon(&mut pixmap, s, fw, collapsed_alpha);
+        let music_edge = self.draw_closed_content(&mut pixmap, s, fw, collapsed_alpha, notice_alpha);
         self.draw_spark(&mut pixmap, s);
 
         // Put what is on the notch in the middle of the window, over its body.
         let Some(mut out) = body.or_else(|| Pixmap::new(full_w.get(), h.get())) else { return };
         gfx::blit_over(&mut out, &pixmap, ear as i32, gap as i32);
+        let horizon = self.spring.peek_t.clamp(0.0, 1.0) as f32 * collapsed_alpha > 0.01;
+        if music_edge.is_some() || horizon {
+            let (stretch, drop) = self.body_motion(s, room as f32);
+            let shape = crate::glass::Shape::new(full_w.get() as f32, h.get() as f32 - room as f32, s, ear, gap as f32, stretch, drop);
+            if let Some(strength) = music_edge {
+                self.draw_music_edge(&mut out, &shape, s, gap as f32, ch.get() as f32, constellation::tone(constellation::LIGHT, strength));
+            }
+            self.draw_horizon(&mut out, &shape, s, gap as f32, ch.get() as f32, collapsed_alpha);
+        }
 
         #[cfg(target_os = "linux")]
         if let Some(wl) = &self.wayland {
@@ -287,8 +295,9 @@ impl App {
     /// What the closed notch shows on top of its body: the countdown while the timer runs, else the clock or the eyes,
     /// with the constellation and the song's name while a song plays, and then a system notice (volume, battery...) in the compact
     /// notch. `s` is the scale it is drawn at and `fw` the width of the notch's picture. Used for the real notch and for
-    /// the copies of it on the other screens.
-    pub(crate) fn draw_closed_content(&self, pixmap: &mut Pixmap, s: f32, fw: f32, collapsed_alpha: f32, notice_alpha: f32) {
+    /// the copies of it on the other screens. Returns the music edge light's strength to draw after `blit_over`.
+    pub(crate) fn draw_closed_content(&self, pixmap: &mut Pixmap, s: f32, fw: f32, collapsed_alpha: f32, notice_alpha: f32) -> Option<f32> {
+        let mut music_edge = None;
         if collapsed_alpha > 0.0 {
             if let (Some(left), Some(font)) = (self.countdown_remaining(Instant::now()), &self.font) {
                 let text = fmt_remaining(left);
@@ -297,11 +306,12 @@ impl App {
             } else {
                 self.draw_companion(pixmap, s, collapsed_alpha, fw);
             }
-            self.draw_closed_music(pixmap, s, collapsed_alpha, fw);
+            music_edge = self.draw_closed_music(pixmap, s, collapsed_alpha, fw);
         }
         if let (true, Some(notice)) = (notice_alpha > 0.02, &self.notices.current) {
             self.draw_notice(pixmap, notice, s, notice_alpha, fw);
         }
+        music_edge
     }
 
     /// The closed notch as a finished picture (the flares on its sides included) for a screen that is drawn at scale
@@ -318,7 +328,7 @@ impl App {
         let gap = (crate::glass::gap(look) as f32 * s).round() as u32;
         let mut pixmap = Pixmap::new(w, h)?;
         pixmap.fill(Color::TRANSPARENT);
-        self.draw_closed_content(&mut pixmap, s, w as f32, (1.0 - ov) as f32, ov as f32);
+        let music_edge = self.draw_closed_content(&mut pixmap, s, w as f32, (1.0 - ov) as f32, ov as f32);
         let mut out = Pixmap::new(full_w, h + gap)?;
         // Nothing is copied from behind the copies; their glass shows a plain dark (or light) background.
         let g = crate::glass::Glass {
@@ -338,6 +348,10 @@ impl App {
         };
         crate::glass::paint(&mut out, &g);
         gfx::blit_over(&mut out, &pixmap, ear as i32, gap as i32);
+        if let Some(strength) = music_edge {
+            let shape = crate::glass::Shape::new(full_w as f32, h as f32 + gap as f32, s, ear, gap as f32, 0.0, 0.0);
+            self.draw_music_edge(&mut out, &shape, s, gap as f32, h as f32, constellation::tone(constellation::LIGHT, strength));
+        }
         Some(out)
     }
 
@@ -386,6 +400,13 @@ impl App {
         Some(pm)
     }
 
+    /// The notch's liquid stretch and notice drop shared by the body and the outline light so they match.
+    fn body_motion(&self, s: f32, room: f32) -> (f32, f32) {
+        let stretch = (self.spring.progress_v.abs() / 10.0).min(1.0) as f32;
+        let drop = (self.drop_hang() as f32 * s).min((room - 1.0).max(0.0));
+        (stretch, drop)
+    }
+
     /// Paint the body of the notch with its stars and its shadow.
     #[allow(clippy::too_many_arguments)]
     fn paint_body(
@@ -404,7 +425,7 @@ impl App {
         let accent = constellation::LIGHT;
         let mut pm = Pixmap::new(size.0, size.1)?;
         // While the notch moves fast its corners grow rounder, like a liquid.
-        let stretch = (self.spring.progress_v.abs() / 10.0).min(1.0) as f32;
+        let (stretch, drop) = self.body_motion(s, room);
         let g = crate::glass::Glass {
             look,
             light: self.light(),
@@ -418,7 +439,7 @@ impl App {
             // The tab's colour rises in the glass, not in a notch with no glass.
             wash: (open > 0.0 && look.glassy_controls()).then_some((accent, open)),
             room,
-            drop: (self.drop_hang() as f32 * s).min((room - 1.0).max(0.0)),
+            drop,
             clear: self.settings.glass_clear as u8,
         };
         crate::glass::paint(&mut pm, &g);

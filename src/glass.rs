@@ -612,8 +612,8 @@ impl Shape {
         d
     }
 
-    /// The distance and the direction straight out of the glass at that point, worked out together.
-    fn sd_normal(&self, x: f32, y: f32) -> (f32, (f32, f32)) {
+    /// The distance, outward normal, and unnormalised slope length (below 1 inside smooth joins).
+    fn sd_normal_len(&self, x: f32, y: f32) -> (f32, (f32, f32), f32) {
         let (dx, dy) = (x - self.centre.0, y - self.centre.1);
         let (sx, sy) = (if dx < 0.0 { -1.0 } else { 1.0 }, if dy < 0.0 { -1.0 } else { 1.0 });
         let (qx, qy) = (dx.abs() - self.half.0 + self.r, dy.abs() - self.half.1 + self.r);
@@ -632,17 +632,30 @@ impl Shape {
             let h = (0.5 + 0.5 * (b - a) / k).clamp(0.0, 1.0);
             let d = b * (1.0 - h) + a * h - k * h * (1.0 - h);
             let (gx, gy) = (ga.0 * h + gb.0 * (1.0 - h), ga.1 * h + gb.1 * (1.0 - h));
-            let l = (gx * gx + gy * gy).sqrt().max(1e-6);
-            (d, (gx / l, gy / l))
+            let l = (gx * gx + gy * gy).sqrt();
+            let safe = l.max(1e-6);
+            (d, (gx / safe, gy / safe), l)
         };
         // The screen above the top edge, whose slope is straight down.
-        let (mut d, mut grad) = if self.join > 0.0 { union(body, grad, y, (0.0, 1.0), self.join) } else { (body, grad) };
+        let (mut d, mut grad, mut len) = if self.join > 0.0 { union(body, grad, y, (0.0, 1.0), self.join) } else { (body, grad, 1.0) };
         for &(c, r, k) in &self.blobs {
             let (dx, dy) = (x - c.0, y - c.1);
             let l = (dx * dx + dy * dy).sqrt().max(1e-6);
-            (d, grad) = union(d, grad, l - r, (dx / l, dy / l), k);
+            (d, grad, len) = union(d, grad, l - r, (dx / l, dy / l), k);
         }
-        (d, grad)
+        (d, grad, len)
+    }
+
+    /// The distance and the direction straight out of the glass at that point, worked out together.
+    fn sd_normal(&self, x: f32, y: f32) -> (f32, (f32, f32)) {
+        let (d, n, _) = self.sd_normal_len(x, y);
+        (d, n)
+    }
+
+    /// The signed distance and the unnormalised slope length, so a thin stroke stays even in smooth joins.
+    pub(crate) fn sd_grad(&self, x: f32, y: f32) -> (f32, f32) {
+        let (d, _, len) = self.sd_normal_len(x, y);
+        (d, len)
     }
 }
 

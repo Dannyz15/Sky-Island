@@ -7,7 +7,7 @@
 
 use std::sync::OnceLock;
 
-use tiny_skia::{Color, GradientStop, LinearGradient, Paint, PathBuilder, Point, SpreadMode, Stroke, Transform};
+use tiny_skia::PremultipliedColorU8;
 
 use crate::*;
 
@@ -31,11 +31,13 @@ pub(crate) struct ClosedMusic {
     pub(crate) crv: f64,
     /// When the moving light was last drawn.
     pub(crate) bars_at: Instant,
+    /// Timing and cached width for a long song name on the closed notch.
+    pub(crate) title_scroll: MarqueeState,
 }
 
 impl Default for ClosedMusic {
     fn default() -> Self {
-        Self { k: 0.0, v: 0.0, w: 0.0, wv: 0.0, cl: EYE_HALF as f64, clv: 0.0, cr: EYE_HALF as f64, crv: 0.0, bars_at: Instant::now() }
+        Self { k: 0.0, v: 0.0, w: 0.0, wv: 0.0, cl: EYE_HALF as f64, clv: 0.0, cr: EYE_HALF as f64, crv: 0.0, bars_at: Instant::now(), title_scroll: MarqueeState::default() }
     }
 }
 
@@ -136,6 +138,90 @@ fn centre_x_in(fw: f32, (left, width): (f32, f32), right_half: f32, k: f32, s: f
     fw / 2.0 + (right - fw / 2.0) * k
 }
 
+/// Fade down the notch: nothing at the top, half at 55 % of the height, full at the bottom.
+fn edge_fade(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.55 { v / 0.55 * 0.5 } else { 0.5 + (v - 0.55) / 0.45 * 0.5 }
+}
+
+/// Paint the accent line just inside `shape`'s real outline on the full-width picture `pm` (flares included).
+/// Only the narrow band along the edge is visited on each row, matching how `glass::paint` finds its columns.
+fn paint_edge(pm: &mut Pixmap, shape: &glass::Shape, s: f32, gap: f32, body_h: f32, c: [u8; 4]) {
+    if c[3] == 0 || body_h <= 0.0 || s <= 0.0 {
+        return;
+    }
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    let fw = w as f32;
+    let half = w / 2;
+    let hw = 0.7 * s;
+    let inner_limit = 2.0 * hw + 0.5;
+    let pixels = pm.pixels_mut();
+    let first_below = |fy: f32, limit: f32| -> usize {
+        let (mut lo, mut hi) = (0, half);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if shape.sd(mid as f32 + 0.5, fy) < limit {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        lo
+    };
+    let mut blend_at = |x: usize, y: usize, mapped: [u8; 4]| {
+        let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+        let (raw_d, grad_len) = shape.sd_grad(fx, fy);
+        if raw_d >= 0.5 {
+            return;
+        }
+        // Divide by the slope length so the band keeps its width through the smooth flare joins.
+        let d = raw_d / grad_len.max(0.7);
+        let band_d = (d + hw).abs() - hw;
+        let cov = (0.5 - band_d).clamp(0.0, 1.0).min((0.5 - raw_d).clamp(0.0, 1.0));
+        if cov <= 0.0 {
+            return;
+        }
+        let sa = (mapped[3] as f32 * cov + 0.5) as u32;
+        if sa == 0 {
+            return;
+        }
+        let dst = &mut pixels[y * w + x];
+        let inv = 255 - sa;
+        let ch = |src: u8, d: u8| ((u32::from(src) * sa + u32::from(d) * inv + 127) / 255).min(255) as u8;
+        let na = (sa + (u32::from(dst.alpha()) * inv + 127) / 255).min(255) as u8;
+        *dst = PremultipliedColorU8::from_rgba(ch(mapped[0], dst.red()), ch(mapped[1], dst.green()), ch(mapped[2], dst.blue()), na).unwrap_or(*dst);
+    };
+    // Row 0 never gets light, so classic flares never draw a line along the top edge of the screen.
+    for y in 1..h {
+        let fy = y as f32 + 0.5;
+        let middle = shape.sd(fw / 2.0, fy);
+        if middle >= 0.5 {
+            continue;
+        }
+        let top_fade = if gap > 0.0 { 1.0 } else { ((fy - 0.5) / (5.5 * s)).clamp(0.0, 1.0) };
+        let alpha = (c[3] as f32 * edge_fade((fy - gap) / body_h) * top_fade).round() as u8;
+        if alpha == 0 {
+            continue;
+        }
+        let mapped = theme::map([c[0], c[1], c[2], alpha]);
+        let start = first_below(fy, 0.5);
+        // Since `grad_len <= 1`, raw `sd < -inner_limit` guarantees the scaled distance is past the band too.
+        let inner = if middle < -inner_limit { first_below(fy, -inner_limit).max(start) } else { half };
+        for x in start..inner {
+            blend_at(x, y, mapped);
+            let rx = w - 1 - x;
+            if rx != x {
+                blend_at(rx, y, mapped);
+            }
+        }
+        if middle >= -inner_limit {
+            for x in inner..w - inner {
+                blend_at(x, y, mapped);
+            }
+        }
+    }
+}
+
 impl App {
     /// 1 while the closed notch should show the song (the setting is on and a song is playing), else 0.
     pub(crate) fn music_target(&self) -> f64 {
@@ -216,13 +302,45 @@ impl App {
         if self.light_moves() { BARS_TICK } else { Duration::from_secs(1) }
     }
 
-    /// Draw the small constellation, the name of the song and the glowing edge on the closed notch. `alpha` is how visible its
-    /// content is.
-    pub(crate) fn draw_closed_music(&self, pm: &mut Pixmap, s: f32, alpha: f32, fw: f32) {
+    /// Whether the closed notch should wake for a scrolling song name.
+    pub(crate) fn closed_marquee_running(&self) -> bool {
+        self.settings.motion != settings::Motion::Reduced
+            && self.music.k > 0.02
+            && self.media.has_session
+            && self.media.playing
+            && !self.media.title.is_empty()
+            && !self.vis.hidden
+            && self.spring.tuck_t < 1.0
+            && self.spring.progress <= 0.0
+            && self.notices.until.is_none()
+    }
+
+    /// Ask for a redraw when the closed notch's scrolling song name reaches its next pixel step.
+    pub(crate) fn closed_marquee_tick(&mut self, now: Instant) -> Option<Instant> {
+        if !self.closed_marquee_running() {
+            return None;
+        }
+        let s = self.ui_scale() as f32;
+        let room = title_room(self.closed_size().0 as f32, (self.music.cl as f32, self.music.cr as f32));
+        if room <= 12.0 {
+            return None;
+        }
+        let font = self.font.as_ref()?;
+        let text_w = self.music.title_scroll.width_fixed(font, &self.media.title, TITLE_PX * s, s);
+        let (due, redraw) = self.music.title_scroll.next_tick(now, text_w, (room + 1.5) * s, s)?;
+        if redraw {
+            self.request_redraw();
+        }
+        Some(due)
+    }
+
+    /// Draw the small constellation and the name of the song on the closed notch. `alpha` is how visible its
+    /// content is. Returns the strength of the edge light to draw on the full-width picture after `blit_over`.
+    pub(crate) fn draw_closed_music(&self, pm: &mut Pixmap, s: f32, alpha: f32, fw: f32) -> Option<f32> {
         let k = self.music.k.clamp(0.0, 1.0) as f32;
         let a = alpha * k;
         if a <= 0.01 {
-            return;
+            return None;
         }
         let height = self.closed_size().1 as f32;
         // The loudness of the low notes, when the sound can be listened to; else the made-up beat.
@@ -232,11 +350,8 @@ impl App {
             None => pulse(seconds(), 0.0),
         };
 
-        // A thin line of light along the edge of the notch, breathing with the beat.
-        if self.settings.closed_edge {
-            let bottom = pm.height() as f32;
-            self.draw_music_edge(pm, s, fw, bottom, constellation::tone(constellation::LIGHT, (0.18 + 0.32 * beat) * a));
-        }
+        // Strength of the thin line of light along the notch's outline, breathing with the beat.
+        let edge = self.settings.closed_edge.then_some((0.18 + 0.32 * beat) * a);
 
         // The constellation. With its movement switched off its light keeps still.
         let power = if self.settings.closed_spin { 0.6 + 0.4 * beat } else { 0.8 };
@@ -247,44 +362,35 @@ impl App {
         line.draw(pm, self.song_seed(), self.song_done() * run, power, s, STAR * s, a);
 
         // The name of the song, in the room that is left; it fades in with a new song.
-        let Some(font) = &self.font else { return };
+        let Some(font) = &self.font else { return edge };
         let x = EDGE + SLOT + GAP;
         let room = title_room(width / s, (self.music.cl as f32, self.music.cr as f32));
         if room > 12.0 {
             // A little to spare, so that a name that just fits is not cut because of rounding.
             let shown = a * a * self.art.track_t.clamp(0.0, 1.0) as f32;
-            draw_text(pm, font, &self.media.title, left + x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, [255, 255, 255, (shown * 255.0) as u8], (room + 1.5) * s);
+            let max_w = (room + 1.5) * s;
+            let color = [255, 255, 255, (shown * 255.0) as u8];
+            let text_w = self.music.title_scroll.width_fixed(font, &self.media.title, TITLE_PX * s, s);
+            if self.settings.motion != settings::Motion::Reduced && text_w > max_w {
+                draw_marquee(pm, font, &self.media.title, left + x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, color, max_w, s, self.music.title_scroll.elapsed(), text_w);
+            } else {
+                draw_text(pm, font, &self.media.title, left + x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, color, max_w);
+            }
         }
+        edge
     }
 
     /// A line of light along the edge of the closed notch while the mouse rests on it, before it opens.
-    pub(crate) fn draw_horizon(&self, pm: &mut Pixmap, s: f32, fw: f32, alpha: f32) {
+    pub(crate) fn draw_horizon(&self, pm: &mut Pixmap, shape: &glass::Shape, s: f32, gap: f32, body_h: f32, alpha: f32) {
         let lit = self.spring.peek_t.clamp(0.0, 1.0) as f32 * alpha;
         if lit > 0.01 {
-            let bottom = pm.height() as f32;
-            self.draw_music_edge(pm, s, fw, bottom, constellation::tone(constellation::LIGHT, 0.7 * lit));
+            self.draw_music_edge(pm, shape, s, gap, body_h, constellation::tone(constellation::LIGHT, 0.7 * lit));
         }
     }
 
-    /// The accent line along the sides and the bottom of the notch, faint at the top and strongest at the bottom.
-    fn draw_music_edge(&self, pm: &mut Pixmap, s: f32, fw: f32, fh: f32, c: [u8; 4]) {
-        let (hw, r) = (0.7 * s, (fh / 2.0).min(28.0 * s));
-        let mut pb = PathBuilder::new();
-        pb.move_to(hw, 0.0);
-        pb.line_to(hw, fh - r);
-        pb.quad_to(hw, fh - hw, r, fh - hw);
-        pb.line_to(fw - r, fh - hw);
-        pb.quad_to(fw - hw, fh - hw, fw - hw, fh - r);
-        pb.line_to(fw - hw, 0.0);
-        let Some(path) = pb.finish() else { return };
-        let stop = |at: f32, alpha: u8| {
-            let m = theme::map([c[0], c[1], c[2], alpha]);
-            GradientStop::new(at, Color::from_rgba8(m[0], m[1], m[2], m[3]))
-        };
-        let stops = vec![stop(0.0, 0), stop(0.55, (c[3] as f32 * 0.5) as u8), stop(1.0, c[3])];
-        let Some(shader) = LinearGradient::new(Point::from_xy(0.0, 0.0), Point::from_xy(0.0, fh), stops, SpreadMode::Pad, Transform::identity()) else { return };
-        let stroke = Stroke { width: 1.4 * s, ..Default::default() };
-        pm.stroke_path(&path, &Paint { shader, anti_alias: true, ..Default::default() }, &stroke, Transform::identity(), None);
+    /// The accent line along the real outline of the notch, faint at the top and strongest at the bottom.
+    pub(crate) fn draw_music_edge(&self, pm: &mut Pixmap, shape: &glass::Shape, s: f32, gap: f32, body_h: f32, c: [u8; 4]) {
+        paint_edge(pm, shape, s, gap, body_h, c);
     }
 }
 
@@ -453,6 +559,60 @@ mod tests {
                 let room = title_room(width, (cl as f32, cr as f32));
                 let cx = centre_x_in(width, resting_span(width, width), cr as f32, 1.0, 1.0);
                 assert!((cx - cl as f32) - (EDGE + SLOT + GAP + room.min(title_w)) >= TITLE_GAP - 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn edge_light_hugs_the_outline_on_classic_and_floating_shapes() {
+        for s in [1.0_f32, 1.25, 1.5, 2.0] {
+            for gap in [0.0, (glass::FLOAT_GAP as f32 * s).round()] {
+                let ear = (EAR as f32 * s).round();
+                let body_h = (COLLAPSED.1 as f32 * s).round();
+                let w = ((COLLAPSED.0 as f32 + 2.0 * EAR as f32) * s).round() as u32;
+                let h = (body_h + gap).round() as u32;
+                let shape = glass::Shape::new(w as f32, h as f32, s, ear, gap, 0.0, 0.0);
+                let mut pm = Pixmap::new(w, h).unwrap();
+                paint_edge(&mut pm, &shape, s, gap, body_h, [196, 216, 255, 200]);
+
+                let wi = w as usize;
+                for x in 0..wi {
+                    assert_eq!(pm.pixels()[x].alpha(), 0, "row 0 must stay empty at s={s}, gap={gap}, x={x}");
+                }
+                let mut lit = 0usize;
+                for y in 0..h as usize {
+                    for x in 0..wi {
+                        let p = pm.pixels()[y * wi + x];
+                        assert_eq!(p, pm.pixels()[y * wi + (wi - 1 - x)], "asymmetric at s={s}, gap={gap}, ({x},{y})");
+                        if p.alpha() == 0 {
+                            continue;
+                        }
+                        lit += 1;
+                        let (raw_d, grad_len) = shape.sd_grad(x as f32 + 0.5, y as f32 + 0.5);
+                        assert!(raw_d < 0.5, "outside shape at s={s}, gap={gap}, ({x},{y}): d={raw_d}");
+                        let dist = -raw_d / grad_len.max(0.7);
+                        assert!(dist <= 1.4 * s + 0.5, "too far inside at s={s}, gap={gap}, ({x},{y}): dist={dist}");
+                    }
+                }
+                assert!(lit > 0, "no light drawn at s={s}, gap={gap}");
+
+                // Check flare/top-corner rows and side rows stay dark deep inside the body.
+                let body_rows = [(gap + 3.0 * s) as usize, (gap + 8.0 * s) as usize, (gap + body_h * 0.6) as usize];
+                for y in body_rows {
+                    for x in 0..wi {
+                        let (raw_d, grad_len) = shape.sd_grad(x as f32 + 0.5, y as f32 + 0.5);
+                        if -raw_d / grad_len.max(0.7) > 2.0 * s {
+                            assert_eq!(pm.pixels()[y * wi + x].alpha(), 0, "lit inside body at s={s}, gap={gap}, ({x},{y})");
+                        }
+                    }
+                }
+
+                // Bottom edge is stronger than the middle of the side.
+                let side_y = (gap + body_h * 0.55).round() as usize;
+                let side_max = (0..wi).map(|x| pm.pixels()[side_y * wi + x].alpha()).max().unwrap_or(0);
+                let bot_y = h as usize - 1;
+                let bot_max = (0..wi).map(|x| pm.pixels()[bot_y * wi + x].alpha()).max().unwrap_or(0);
+                assert!(bot_max > side_max && side_max > 0, "fade wrong at s={s}, gap={gap}: side={side_max}, bottom={bot_max}");
             }
         }
     }

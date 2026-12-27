@@ -200,7 +200,7 @@ fn short_time(d: Duration) -> String {
 }
 
 /// The biggest size up to `px` at which `text` fits in `max_w`, but not smaller than `least`.
-fn px_to_fit(font: &Font, text: &str, px: f32, least: f32, max_w: f32) -> f32 {
+pub(crate) fn px_to_fit(font: &Font, text: &str, px: f32, least: f32, max_w: f32) -> f32 {
     let w = text_width(font, text, px);
     if w <= max_w { px } else { (px * max_w / w).max(least.min(px)) }
 }
@@ -251,11 +251,15 @@ pub(crate) struct Playback {
     pub(crate) scrub: Option<Duration>,
     /// Sky Island moved the song itself (a click on a lyric line or on the bar) and the song has not changed since.
     pub(crate) seeked: bool,
+    /// Timing and cached width for a long song name in the Music view.
+    pub(crate) title_scroll: MarqueeState,
+    /// Whether the notch was heading open on the last step, so opening starts the scroll from rest.
+    pub(crate) was_opening: bool,
 }
 
 impl Default for Playback {
     fn default() -> Self {
-        Self { at: Instant::now(), handle: None, scrub: None, seeked: false }
+        Self { at: Instant::now(), handle: None, scrub: None, seeked: false, title_scroll: MarqueeState::default(), was_opening: false }
     }
 }
 
@@ -471,6 +475,33 @@ impl App {
         draw_text(pm, font, "Sync", x + 22.0 * s, y + h / 2.0 + 4.0 * s, 11.0 * s, [255, 255, 255, a], 36.0 * s);
     }
 
+    /// Whether the Music view should wake for a scrolling song name (also while paused).
+    pub(crate) fn player_marquee_running(&self) -> bool {
+        self.settings.motion != settings::Motion::Reduced
+            && self.spring.progress >= 1.0
+            && matches!(self.view, View::Player | View::Lyrics)
+            && !self.vis.hidden
+            && self.media.has_session
+            && !self.media.title.is_empty()
+    }
+
+    /// Ask for a redraw when the Music view's scrolling song name reaches its next pixel step.
+    pub(crate) fn player_marquee_tick(&mut self, now: Instant) -> Option<Instant> {
+        if !self.player_marquee_running() {
+            return None;
+        }
+        let heading = self.heading_font()?;
+        let s = self.ui_scale() as f32;
+        let geo = self.geo();
+        let max_w = (geo.right - geo.text_x) * s;
+        let (_, _, text_w) = self.play.title_scroll.measure_player(self.display.as_ref(), heading, &self.media.title, geo.title.1 * s, 18.0 * s, max_w, s);
+        let (due, redraw) = self.play.title_scroll.next_tick(now, text_w, max_w, s)?;
+        if redraw {
+            self.request_redraw();
+        }
+        Some(due)
+    }
+
     pub(crate) fn draw_player(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let a = (alpha * 255.0) as u8;
         let white = [255, 255, 255, a];
@@ -527,9 +558,19 @@ impl App {
             let of_w = text_width(font, &of, px);
             let time_w = if timed { text_width(heading, &at, px) + of_w + 14.0 * s } else { 0.0 };
             self.fade_in_track(pm, s, |pm| {
-                let face = self.display_font(title).unwrap_or(heading);
-                let px = px_to_fit(face, title, geo.title.1 * s, 18.0 * s, max_w);
-                draw_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w);
+                if has_song {
+                    let (used_display, px, text_w) = self.play.title_scroll.measure_player(self.display.as_ref(), heading, title, geo.title.1 * s, 18.0 * s, max_w, s);
+                    let face = if used_display { self.display.as_ref().unwrap_or(heading) } else { heading };
+                    if self.settings.motion != settings::Motion::Reduced && text_w > max_w {
+                        draw_marquee_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w, s, self.play.title_scroll.elapsed(), text_w);
+                    } else {
+                        draw_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w);
+                    }
+                } else {
+                    let face = self.display_font(title).unwrap_or(heading);
+                    let px = px_to_fit(face, title, geo.title.1 * s, 18.0 * s, max_w);
+                    draw_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w);
+                }
                 draw_text(pm, font, &sub, geo.text_x * s, geo.sub_y * s, 13.0 * s, grey, max_w - time_w);
             });
             if timed {
