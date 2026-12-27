@@ -63,7 +63,7 @@ impl App {
         if self.spring.progress < 0.9 || !self.pointer.hovered {
             return false;
         }
-        let (x, y) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (x, y) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let on = x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3;
         if on {
             self.touching.set(true);
@@ -474,7 +474,7 @@ impl App {
         // Between two tabs the old view slides away and fades out first, and the new one comes in from the side its tab is
         // on. The round corners of the notch cut them off.
         let width = size.0 as f32;
-        let up = -(TAB_SHIFT * s).round() as i32;
+        let down = (TAB_SHIFT * s).round() as i32;
         let r = (size.1 as f32 / 2.0).min(28.0 * s);
         let inset = |y: i32| {
             let in_corner = r - (size.1 as f32 - y as f32 - 0.5);
@@ -495,13 +495,13 @@ impl App {
             }
             if let Some(layer) = kept.as_ref() {
                 let middle = (width - layer.width() as f32) / 2.0;
-                gfx::slide_over(pm, layer, (middle - self.switch.dir * width * 0.16 * t, up), 1.0 - gone, everything.clone(), inset);
+                gfx::slide_over(pm, layer, (middle - self.switch.dir * width * 0.16 * t, down), 1.0 - gone, everything.clone(), inset);
             }
         }
         let Some(mut layer) = Pixmap::new(size.0, size.1) else { return };
         self.draw_view_in_place(&mut layer, s, alpha, self.view);
         if self.switch.prev.is_none() || !moving {
-            gfx::slide_over(pm, &layer, (dx * s, up), 1.0, everything, inset);
+            gfx::slide_over(pm, &layer, (dx * s, down), 1.0, everything, inset);
             return;
         }
         // The rows of a list come in one a little after the other; everything else in one piece.
@@ -509,10 +509,10 @@ impl App {
         for (i, top) in std::iter::once(0.0).chain(tops.iter().copied()).enumerate() {
             let late = 0.05 * i as f32;
             let t = ((t - late) / (1.0 - 0.05 * tops.len() as f32)).clamp(0.0, 1.0);
-            let from = if i == 0 { 0 } else { ((top - TAB_SHIFT) * s).round() as i32 };
-            let to = tops.get(i).map_or(size.1 as i32, |next| ((next - TAB_SHIFT) * s).round() as i32);
+            let from = if i == 0 { 0 } else { ((top + TAB_SHIFT) * s).round() as i32 };
+            let to = tops.get(i).map_or(size.1 as i32, |next| ((next + TAB_SHIFT) * s).round() as i32);
             let slide = self.switch.dir * width * 0.2 * (1.0 - t);
-            gfx::slide_over(pm, &layer, (dx * s + slide, up), between_soft(t, 0.15, 0.95), from..to, inset);
+            gfx::slide_over(pm, &layer, (dx * s + slide, down), between_soft(t, 0.15, 0.95), from..to, inset);
         }
     }
 
@@ -527,11 +527,11 @@ impl App {
         }
     }
 
-    /// A view, drawn a little higher than it is laid out so the tab bar fits under it.
+    /// A view, drawn a little lower than it is laid out so the tab bar fits above it.
     fn draw_view(&self, pm: &mut Pixmap, s: f32, alpha: f32, view: View) {
         let Some(mut layer) = Pixmap::new(pm.width(), pm.height()) else { return };
         self.draw_view_in_place(&mut layer, s, alpha, view);
-        gfx::blit_over(pm, &layer, 0, -(TAB_SHIFT * s).round() as i32);
+        gfx::blit_over(pm, &layer, 0, (TAB_SHIFT * s).round() as i32);
     }
 
     fn draw_view_in_place(&self, pm: &mut Pixmap, s: f32, alpha: f32, view: View) {

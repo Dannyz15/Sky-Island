@@ -12,10 +12,10 @@ const TILES_ORIGIN: (f32, f32) = (24.0, 36.0);
 /// Cursor travel, in physical pixels, before a press on a tile becomes a drag.
 pub(crate) const DRAG_THRESHOLD: f64 = 6.0;
 
-/// The shelf's Clear button: in the free corner of the tab row, level with the pill. Window coordinates,
-/// for a window `height` logical pixels high (it is not part of the view, which is drawn higher).
-pub(crate) fn shelf_clear_rect(height: f32) -> (f32, f32, f32, f32) {
-    (360.0, height - TAB_BOTTOM + (TAB_PILL_H - 16.0) / 2.0, 36.0, 16.0)
+/// The shelf's Clear button: in the free corner of the tab row, level with the pill. Window coordinates
+/// (it is not part of the view, which is drawn lower).
+pub(crate) fn shelf_clear_rect() -> (f32, f32, f32, f32) {
+    (360.0, TAB_TOP + (TAB_PILL_H - 16.0) / 2.0, 36.0, 16.0)
 }
 
 pub(crate) fn tile_rect(slot: usize) -> (f32, f32, f32, f32) {
@@ -118,8 +118,9 @@ impl App {
             return;
         }
         let alpha = alpha * (self.switch.t as f32).clamp(0.0, 1.0);
-        let r = shelf_clear_rect(pm.height() as f32 / s);
-        let hot = self.hot_t((r.0, r.1 + TAB_SHIFT, r.2, r.3), s);
+        let r = shelf_clear_rect();
+        let hit = top_bar_hit(r);
+        let hot = self.hot_t((hit.0, hit.1 - TAB_SHIFT, hit.2, hit.3), s);
         draw_clear_pill(pm, font, (r.0 * s, r.1 * s, r.2 * s, r.3 * s), s, alpha, hot, 10.0 * s, 11.5 * s);
     }
 
@@ -134,7 +135,8 @@ impl App {
         let empty = self.shelf.items.is_empty();
         let zone = (24.0, 36.0, 372.0, 124.0);
         if self.shelf_ui.drag_hover {
-            gfx::glow(pm, width / 2.0, 98.0 * s, 150.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 40.0) as u8], None);
+            // Keep the glow inside the view layer so its top edge is not cut off behind the tab bar.
+            gfx::glow(pm, width / 2.0, 98.0 * s, 96.0 * s, [rgb[0], rgb[1], rgb[2], (alpha * 40.0) as u8], None);
             gfx::gradient_rounded(
                 pm,
                 zone.0 * s,
@@ -239,9 +241,9 @@ impl App {
     }
 
     /// The shelf's Clear button sits beside the tab bar. True when it was pressed.
-    pub(crate) fn click_shelf_clear(&mut self, cx: f32, ry: f32, bar_y: f32) -> bool {
+    pub(crate) fn click_shelf_clear(&mut self, cx: f32, ry: f32) -> bool {
         if self.view == View::Shelf && !self.shelf.items.is_empty() {
-            let r = shelf_clear_rect(bar_y);
+            let r = top_bar_hit(shelf_clear_rect());
             if cx >= r.0 && cx <= r.0 + r.2 && ry >= r.1 && ry <= r.1 + r.3 {
                 // Takes every file off the shelf; the files themselves are never touched.
                 self.shelf.clear();
@@ -252,5 +254,21 @@ impl App {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shelf_tiles_and_drop_zone_clear_the_tab_bar_and_bottom_edge() {
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
+        let first = tile_rect(0);
+        let last = tile_rect(COLS * ROWS - 1);
+        assert!(first.1 >= top + 4.0, "tiles stay below the tab bar: {first:?}");
+        assert!(last.1 + last.3 <= bottom, "tiles stay clear of the bottom edge: {last:?}");
+        assert!(36.0 >= top + 4.0 && 36.0 + 124.0 <= bottom, "empty drop zone stays clear");
     }
 }

@@ -40,7 +40,7 @@ pub(crate) const LYRICS_RETRY: Duration = Duration::from_secs(30);
 // Lyrics layout, in logical pixels. The notch grows wider and the lyrics sit to the right of the player.
 pub(crate) const LYRICS_W: f64 = 660.0; // notch width while the lyrics are open
 
-pub(crate) const LYRICS_H: f64 = 176.0; // notch height while the lyrics are open
+pub(crate) const LYRICS_H: f64 = 184.0; // notch height while the lyrics are open
 
 /// After the lyrics open or close, how long the notch waits for the mouse to come back if it now sits outside.
 pub(crate) const LYRIC_GRACE: Duration = Duration::from_millis(1500);
@@ -312,7 +312,7 @@ impl App {
             return false;
         }
         let s = self.ui_scale() as f32;
-        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let vol = self.geo().volume();
         let right = if vol.track_w > 0.0 { vol.track_x + vol.track_w + 6.0 } else { vol.icon_x + CTRL_R };
         cx >= vol.icon_x - CTRL_R && cx <= right && (cy - self.geo().ctrl_y).abs() <= 16.0
@@ -495,7 +495,7 @@ impl App {
 
         // The round cover, and the song as a line of stars that light up one by one. The light is dimmer while the song is
         // paused, and the big star grows while the mouse is on the line (it can be dragged to jump in the song).
-        let (mx, my) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (mx, my) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let can_jump = has_song && self.media.can_seek && !self.media.duration.is_zero();
         let over = can_jump && self.pointer.hovered && self.spring.progress >= 0.9 && geo.on_line(mx, my);
         let grow = self.glows.follow(KEY_RING, if over || self.play.scrub.is_some() { 1.0 } else { 0.0 }, 30.0, 0.8).clamp(0.0, 1.0) as f32;
@@ -684,9 +684,11 @@ mod tests {
         for step in [0.0, 1.0] {
             let geo = player_geo(step);
             let (x, y, r) = geo.cover;
-            let bottom = EXPANDED.1 as f32 + TAB_SHIFT - TAB_BOTTOM;
-            assert!(y + r + 6.0 <= bottom, "the cover is above the tabs");
-            assert!(y - r - 6.0 >= TAB_SHIFT && x - r - 6.0 >= 10.0, "and inside the notch");
+            let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+            let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
+            assert!(y + r + 6.0 <= bottom, "the cover is clear of the bottom edge");
+            assert!(y - r - 6.0 >= top + 4.0 && x - r - 6.0 >= 10.0, "below the tabs and inside the notch");
+            assert!(geo.ctrl_y + 20.0 <= bottom, "the controls are clear of the bottom edge");
             assert!(geo.text_x > x + r + 8.0, "the text is beside the cover");
             let (lx, ly, lw, reach) = geo.line;
             assert!(lx + lw <= geo.right && ly - reach >= geo.sub_y + 6.0, "the stars are under the text and as wide as it at most");
@@ -699,6 +701,8 @@ mod tests {
         }
         assert!(player_geo(0.0).volume().track_w > 0.0, "room for the volume slider");
         assert_eq!(player_geo(1.0).volume().track_w, 0.0, "only the speaker beside the lyrics");
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        assert!(SYNC_RECT.1 >= top + 4.0 && LYRIC_AREA.0 >= top + 4.0, "lyrics header stays below the tabs");
     }
 
     #[test]

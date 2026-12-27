@@ -159,7 +159,7 @@ impl App {
             return;
         }
         let s = self.ui_scale() as f32;
-        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let dir = if dy > 0.0 { 1 } else { -1 };
         if self.showing_focus() {
             if self.wheel_focus(cx, cy, dir) {
@@ -178,7 +178,7 @@ impl App {
     /// The wheel scrolls the lyrics.
     pub(super) fn wheel_lyrics(&mut self, delta: MouseScrollDelta) {
         let s = self.ui_scale() as f32;
-        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         let lines = match &self.lyric.state {
             LyricsState::Found(l) => l.len(),
             _ => 0,
@@ -199,7 +199,7 @@ impl App {
     pub(super) fn wheel_editor(&mut self, delta: MouseScrollDelta) {
         let dy = wheel(&delta, 1.0, 1.0);
         let s = self.ui_scale() as f32;
-        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s - TAB_SHIFT);
         if dy != 0.0 && self.edit.editor.wheel(cx, cy, if dy > 0.0 { 1 } else { -1 }, clock_now()) {
             self.request_redraw();
         }

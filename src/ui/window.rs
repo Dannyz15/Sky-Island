@@ -13,7 +13,7 @@ pub(crate) const PEEK: (f64, f64) = (14.0, 3.0);
 /// The room below the open notch for its shadow, in logical pixels.
 pub(crate) const SHADOW: f64 = 14.0;
 
-pub(crate) const EXPANDED: (f64, f64) = (420.0, 176.0);
+pub(crate) const EXPANDED: (f64, f64) = (420.0, 184.0);
 
 /// How much of a hidden island stays on the top edge of the screen, in logical pixels.
 const TUCK_STRIP: f64 = 3.0;
@@ -760,7 +760,7 @@ impl App {
         (lerp(EXPANDED.0, LYRICS_W, wide), lerp(EXPANDED.1, LYRICS_H, wide) + self.spring.grow_t.max(0.0))
     }
 
-    /// The height of the window in logical pixels, which the tab bar is measured from.
+    /// The height of the notch in logical pixels, without the floating gap above or the room below.
     pub(crate) fn window_h(&self) -> f32 {
         if let Some(h) = self.layout_h.get() {
             return h;
