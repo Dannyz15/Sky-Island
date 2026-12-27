@@ -394,13 +394,15 @@ mod tests {
 
     #[test]
     fn clipboard_header_search_and_rows_do_not_overlap() {
-        let tab_top = EXPANDED.1 as f32 + TAB_SHIFT - TAB_BOTTOM;
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
         assert!(24.0 + CLIP_TITLE_MAX_W < CLIP_SEARCH_BTN.0, "title stays left of search button");
         assert!(CLIP_SEARCH_BTN.0 + CLIP_SEARCH_BTN.2 < CLIP_CLEAR.0, "search button stays left of Clear");
         assert!(CLIP_CLEAR.0 + CLIP_CLEAR.2 <= EXPANDED.0 as f32 - 24.0, "Clear stays inside the notch");
         assert!(CLIP_SEARCH_BOX.0 >= 24.0 && CLIP_SEARCH_BOX.0 + CLIP_SEARCH_BOX.2 <= EXPANDED.0 as f32 - 24.0);
         assert!(CLIP_SEARCH_CLOSE.0 >= CLIP_SEARCH_BOX.0 && CLIP_SEARCH_CLOSE.0 + CLIP_SEARCH_CLOSE.2 <= CLIP_SEARCH_BOX.0 + CLIP_SEARCH_BOX.2);
+        assert!(CLIP_SEARCH_BOX.1 >= top + 4.0 && CLIP_CLEAR.1 >= top + 4.0, "header stays below the tab bar");
         assert!(CLIP_SEARCH_BOX.1 + CLIP_SEARCH_BOX.3 < CLIP_ROWS_Y, "search box stays above the rows");
-        assert!(CLIP_ROWS_Y + clipboard::VISIBLE as f32 * CLIP_ROW_H < tab_top, "rows stay above the tab bar");
+        assert!(CLIP_ROWS_Y + clipboard::VISIBLE as f32 * CLIP_ROW_H <= bottom, "rows stay clear of the bottom edge");
     }
 }

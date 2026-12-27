@@ -13,7 +13,7 @@ pub(crate) const PEEK: (f64, f64) = (14.0, 3.0);
 /// The room below the open notch for its shadow, in logical pixels.
 pub(crate) const SHADOW: f64 = 14.0;
 
-pub(crate) const EXPANDED: (f64, f64) = (420.0, 176.0);
+pub(crate) const EXPANDED: (f64, f64) = (420.0, 184.0);
 
 /// How much of a hidden island stays on the top edge of the screen, in logical pixels.
 const TUCK_STRIP: f64 = 3.0;
@@ -247,6 +247,7 @@ impl App {
             || self.eyes_moving()
             || (self.music.k - self.music_target()).abs() > 1e-4
             || (self.music.w - self.music_extra_goal()).abs() > 1e-3
+            || self.music_halves_moving()
             || (self.spring.closed_k - self.closed_target()).abs() > 1e-4
             || (self.target_k() - self.ui_k).abs() > 1e-3
             || (self.view == View::Lyrics && matches!(self.lyric.state, LyricsState::Found(_)) && (self.lyric.pos - self.lyric_target()).abs() > f64::EPSILON)
@@ -410,6 +411,13 @@ impl App {
         // Everything is pulled towards its goal by a spring. Opening, closing and hiding glide in without swinging past
         // the goal, so the notch does not shake as it settles.
         let target = self.target();
+        let opening = target > 0.5;
+        if opening && !self.play.was_opening {
+            self.play.title_scroll.reset(Instant::now());
+        } else if !opening && self.play.was_opening {
+            self.music.title_scroll.reset(Instant::now());
+        }
+        self.play.was_opening = opening;
         // Every look moves like the notch apps on a Mac: a soft, unhurried spring.
         let omega = if target > 0.5 { 15.0 } else { 18.0 };
         spring(&mut self.spring.progress, &mut self.spring.progress_v, target, dt, omega * speed, 1.0);
@@ -501,7 +509,17 @@ impl App {
         let closed_goal = self.closed_target();
         spring(&mut self.spring.closed_k, &mut self.spring.closed_v, closed_goal, dt, 24.0 * speed, 1.0);
         // The closed notch widens for the constellation and the song's name while a song plays, and goes back when it stops.
-        let (omega, zeta) = tune(22.0, 0.85);
+        let (omega, zeta) = tune(super::closed_music::MUSIC_OMEGA, super::closed_music::MUSIC_ZETA);
+        let (goal_l, goal_r) = self.centre_halves_goal();
+        // While no song shows, snap the halves and scroll so the next song opens already aligned and resting.
+        if self.music.k <= 1e-4 {
+            (self.music.cl, self.music.clv) = (goal_l as f64, 0.0);
+            (self.music.cr, self.music.crv) = (goal_r as f64, 0.0);
+            self.music.title_scroll.reset(Instant::now());
+        } else {
+            spring(&mut self.music.cl, &mut self.music.clv, goal_l as f64, dt, omega, zeta);
+            spring(&mut self.music.cr, &mut self.music.crv, goal_r as f64, dt, omega, zeta);
+        }
         let music_goal = self.music_target();
         spring(&mut self.music.k, &mut self.music.v, music_goal, dt, omega, zeta);
         let extra_goal = self.music_extra_goal();
@@ -760,7 +778,7 @@ impl App {
         (lerp(EXPANDED.0, LYRICS_W, wide), lerp(EXPANDED.1, LYRICS_H, wide) + self.spring.grow_t.max(0.0))
     }
 
-    /// The height of the window in logical pixels, which the tab bar is measured from.
+    /// The height of the notch in logical pixels, without the floating gap above or the room below.
     pub(crate) fn window_h(&self) -> f32 {
         if let Some(h) = self.layout_h.get() {
             return h;

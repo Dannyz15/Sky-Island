@@ -293,5 +293,9 @@ mod tests {
     fn the_weather_day_columns_fit_the_notch() {
         let last = DAY_X0 + (DAY_COLUMNS as f32 - 1.0) * DAY_STEP;
         assert!(last + 38.0 <= EXPANDED.0 as f32 - 8.0 && DAY_X0 - 38.0 >= 8.0);
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
+        assert!(70.0 - 31.0 - 3.6 * 2.0 >= top + 4.0, "ring and bead stay below the tab bar");
+        assert!(161.0 + 3.0 <= bottom, "day range text stays clear of the bottom edge");
     }
 }

@@ -213,5 +213,9 @@ mod tests {
     #[test]
     fn the_six_columns_fit_the_notch() {
         assert!(COL_X0 >= 8.0 && COL_X0 + COL_W * 6.0 <= EXPANDED.0 as f32 - 8.0);
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
+        assert!(68.0 - 29.0 - 3.6 * 2.0 >= top + 4.0, "ring and bead stay below the tab bar");
+        assert!(117.0 + 44.0 <= bottom, "next prayer outline stays clear of the bottom edge");
     }
 }

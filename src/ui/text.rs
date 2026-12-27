@@ -77,6 +77,293 @@ pub(crate) fn draw_title(pm: &mut Pixmap, font: &Font, text: &str, x: f32, y: f3
     draw_text(pm, font, text, x + (px * 0.014).max(0.5), y, px, rgba, max_w);
 }
 
+/// Rest at the start, scroll speed (logical px/s), gap between copies, fade width (logical px), and max rate (60 Hz).
+const MARQUEE_REST: f64 = 2.0;
+const MARQUEE_SPEED: f64 = 30.0;
+const MARQUEE_GAP: f32 = 40.0;
+const MARQUEE_FADE: f32 = 12.0;
+const MARQUEE_MIN_STEP: f64 = 1.0 / 60.0;
+/// Tolerance in pixels so `Duration` nanosecond rounding never delays a whole-pixel step by one frame.
+const MARQUEE_PX_EPS: f64 = 1e-4;
+
+fn needs_marquee(text_w: f32, room: f32) -> bool {
+    room > 0.0 && text_w > room
+}
+
+fn marquee_px(t: f64, speed: f64) -> i32 {
+    ((t - MARQUEE_REST) * speed + MARQUEE_PX_EPS).floor() as i32
+}
+
+/// Distance between the start of the first copy and the start of the second copy, in whole pixels.
+pub(crate) fn marquee_period(text_w: f32, scale: f32) -> i32 {
+    (text_w + MARQUEE_GAP * scale.max(0.01)).round().max(1.0) as i32
+}
+
+/// Returns `(period_px, speed_px_per_sec, cycle_secs, time_in_cycle)` when `text_w` overflows `room`.
+fn marquee_phase(elapsed: Duration, text_w: f32, room: f32, scale: f32) -> Option<(i32, f64, f64, f64)> {
+    if !needs_marquee(text_w, room) {
+        return None;
+    }
+    let period = marquee_period(text_w, scale);
+    let speed = MARQUEE_SPEED * scale.max(0.01) as f64;
+    let cycle = MARQUEE_REST + period as f64 / speed;
+    let t = elapsed.as_secs_f64().max(0.0).rem_euclid(cycle);
+    Some((period, speed, cycle, t))
+}
+
+/// Whole-pixel leftward shift of a scrolling title since it started resting.
+pub(crate) fn marquee_offset(elapsed: Duration, text_w: f32, room: f32, scale: f32) -> i32 {
+    let Some((period, speed, _, t)) = marquee_phase(elapsed, text_w, room, scale) else { return 0 };
+    if t < MARQUEE_REST {
+        return 0;
+    }
+    let px = marquee_px(t, speed);
+    if px >= period { 0 } else { px }
+}
+
+/// Soft-fade strengths `(left, right)` in `0..=1`: right is always faded when overflowing; left eases in and out over the move.
+pub(crate) fn marquee_fades(elapsed: Duration, text_w: f32, room: f32, scale: f32) -> (f32, f32) {
+    let Some((period, speed, _, t)) = marquee_phase(elapsed, text_w, room, scale) else { return (0.0, 0.0) };
+    if t < MARQUEE_REST {
+        return (0.0, 1.0);
+    }
+    let px = marquee_px(t, speed);
+    if px <= 0 || px >= period {
+        return (0.0, 1.0);
+    }
+    let ramp = (MARQUEE_FADE * scale.max(0.01)).min(period as f32 * 0.5).max(1.0);
+    let smooth = |x: f32| {
+        let u = x.clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    let left = smooth(px as f32 / ramp) * smooth((period - px) as f32 / ramp);
+    (left, 1.0)
+}
+
+/// How long to wait for the next marquee frame: rest end while resting, next whole pixel while moving (at most 60 a second).
+pub(crate) fn marquee_next_wait(elapsed: Duration, text_w: f32, room: f32, scale: f32) -> Option<Duration> {
+    let (period, speed, cycle, t) = marquee_phase(elapsed, text_w, room, scale)?;
+    let wait = if t < MARQUEE_REST {
+        (MARQUEE_REST - t).max(1e-3)
+    } else {
+        let next_px = marquee_px(t, speed) as f64 + 1.0;
+        let raw = if next_px >= period as f64 { cycle - t } else { MARQUEE_REST + next_px / speed - t };
+        raw.max(MARQUEE_MIN_STEP)
+    };
+    Some(Duration::from_secs_f64(wait))
+}
+
+#[derive(Clone, PartialEq)]
+struct MarqueeMeasure {
+    text: String,
+    fonts: (usize, usize),
+    base_px: u32,
+    least_px: u32,
+    max_w: u32,
+    scale: u32,
+    used_display: bool,
+    px: f32,
+    width: f32,
+}
+
+/// Clock and cached width for one independently scrolling song name, so `next_wake` never re-measures it.
+pub(crate) struct MarqueeState {
+    start: Instant,
+    due: Option<Instant>,
+    measure: std::cell::RefCell<Option<MarqueeMeasure>>,
+}
+
+impl Default for MarqueeState {
+    fn default() -> Self {
+        Self { start: Instant::now(), due: None, measure: std::cell::RefCell::new(None) }
+    }
+}
+
+impl MarqueeState {
+    /// Start again from the 2 s rest.
+    pub(crate) fn reset(&mut self, now: Instant) {
+        self.start = now;
+        self.due = None;
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.start.elapsed()
+    }
+
+    /// Cached width for text drawn at a fixed size `px` (the closed notch).
+    pub(crate) fn width_fixed(&self, font: &Font, text: &str, px: f32, scale: f32) -> f32 {
+        let fonts = (0, font.file_hash());
+        let (px_bits, scale_bits) = (px.to_bits(), scale.to_bits());
+        if let Some(m) = self.measure.borrow().as_ref()
+            && m.text == text
+            && m.fonts == fonts
+            && m.base_px == px_bits
+            && m.least_px == px_bits
+            && m.max_w == 0
+            && m.scale == scale_bits
+        {
+            return m.width;
+        }
+        let width = text_width(font, text, px);
+        *self.measure.borrow_mut() =
+            Some(MarqueeMeasure { text: text.to_string(), fonts, base_px: px_bits, least_px: px_bits, max_w: 0, scale: scale_bits, used_display: false, px, width });
+        width
+    }
+
+    /// Cached font choice, fitted size and width for the player's title (after `px_to_fit`).
+    pub(crate) fn measure_player(&self, display: Option<&Font>, heading: &Font, text: &str, base_px: f32, least_px: f32, max_w: f32, scale: f32) -> (bool, f32, f32) {
+        let fonts = (display.map_or(0, Font::file_hash), heading.file_hash());
+        let (base_bits, least_bits, max_bits, scale_bits) = (base_px.to_bits(), least_px.to_bits(), max_w.to_bits(), scale.to_bits());
+        if let Some(m) = self.measure.borrow().as_ref()
+            && m.text == text
+            && m.fonts == fonts
+            && m.base_px == base_bits
+            && m.least_px == least_bits
+            && m.max_w == max_bits
+            && m.scale == scale_bits
+        {
+            return (m.used_display, m.px, m.width);
+        }
+        let clipped = crate::lyrics::clip(text, MAX_DRAW_CHARS);
+        let used_display = display.is_some_and(|f| clipped.chars().all(|c| c.is_whitespace() || f.lookup_glyph_index(c) != 0));
+        let face = if used_display { display.unwrap_or(heading) } else { heading };
+        let px = px_to_fit(face, clipped, base_px, least_px, max_w);
+        let width = text_width(face, clipped, px);
+        *self.measure.borrow_mut() =
+            Some(MarqueeMeasure { text: text.to_string(), fonts, base_px: base_bits, least_px: least_bits, max_w: max_bits, scale: scale_bits, used_display, px, width });
+        (used_display, px, width)
+    }
+
+    /// Next wake-up time and whether a frame is due right now; `None` when the text fits.
+    pub(crate) fn next_tick(&mut self, now: Instant, text_w: f32, room: f32, scale: f32) -> Option<(Instant, bool)> {
+        let Some(wait) = marquee_next_wait(now.saturating_duration_since(self.start), text_w, room, scale) else {
+            self.due = None;
+            return None;
+        };
+        let target = now + wait;
+        match self.due {
+            Some(due) if now >= due => {
+                self.due = Some(target);
+                Some((target, true))
+            }
+            Some(due) => {
+                let next = due.min(target);
+                self.due = Some(next);
+                Some((next, false))
+            }
+            None => {
+                self.due = Some(target);
+                Some((target, false))
+            }
+        }
+    }
+}
+
+/// Draw a scrolling song name clipped to `[x, x + max_w]`, fading glyph alpha at its ends instead of painting over them.
+pub(crate) fn draw_marquee(pm: &mut Pixmap, font: &Font, text: &str, x: f32, y: f32, px: f32, rgba: [u8; 4], max_w: f32, scale: f32, elapsed: Duration, text_w: f32) {
+    draw_marquee_at(pm, font, text, x, 0, y, px, rgba, max_w, scale, elapsed, text_w);
+}
+
+/// Scrolling counterpart of `draw_title`: same double-drawn bolding, clipped and faded to the exact same room.
+pub(crate) fn draw_marquee_title(pm: &mut Pixmap, font: &Font, text: &str, x: f32, y: f32, px: f32, rgba: [u8; 4], max_w: f32, scale: f32, elapsed: Duration, text_w: f32) {
+    let bold = (px * 0.014).max(0.5).round() as i32;
+    draw_marquee_at(pm, font, text, x, 0, y, px, rgba, max_w, scale, elapsed, text_w);
+    draw_marquee_at(pm, font, text, x, bold, y, px, rgba, max_w, scale, elapsed, text_w);
+}
+
+fn draw_marquee_at(pm: &mut Pixmap, font: &Font, text: &str, x: f32, bold_px: i32, y: f32, px: f32, rgba: [u8; 4], max_w: f32, scale: f32, elapsed: Duration, text_w: f32) {
+    let clip_x0 = x.round() as i32;
+    let clip_x1 = (x + max_w).floor() as i32;
+    if clip_x0 >= clip_x1 || rgba[3] == 0 {
+        return;
+    }
+    let rgba = theme::map(rgba);
+    let text = crate::lyrics::clip(text, MAX_DRAW_CHARS);
+    let faces = Faces::new(font, text);
+    let overflows = needs_marquee(text_w, max_w);
+    let period_px = marquee_period(text_w, scale);
+    let offset_px = marquee_offset(elapsed, text_w, max_w, scale);
+    let (left_k, right_k) = marquee_fades(elapsed, text_w, max_w, scale);
+    let room_px = (clip_x1 - clip_x0) as f32;
+    let fade_w = (MARQUEE_FADE * scale.max(0.01)).min(room_px * 0.5).max(1.0);
+    let (pw, ph) = (pm.width() as i32, pm.height() as i32);
+    let data = pm.pixels_mut();
+    let mut put = |gx: i32, gy: i32, w: usize, h: usize, ink: &[u8]| {
+        for row in 0..h {
+            let dy = gy + row as i32;
+            if dy < 0 || dy >= ph {
+                continue;
+            }
+            for col in 0..w {
+                let dx = gx + col as i32;
+                if dx < clip_x0 || dx >= clip_x1 || dx < 0 || dx >= pw {
+                    continue;
+                }
+                let cov = ink[row * w + col] as u32;
+                if cov == 0 {
+                    continue;
+                }
+                let rel = (dx - clip_x0) as f32 + 0.5;
+                let fade = if left_k > 0.0 && rel < fade_w {
+                    1.0 - left_k * (1.0 - rel / fade_w)
+                } else if right_k > 0.0 && room_px - rel < fade_w {
+                    1.0 - right_k * (1.0 - (room_px - rel) / fade_w)
+                } else {
+                    1.0
+                };
+                let sa = (cov * u32::from(rgba[3]) * (fade.clamp(0.0, 1.0) * 255.0 + 0.5) as u32) / (255 * 255);
+                if sa == 0 {
+                    continue;
+                }
+                let dst = &mut data[(dy * pw + dx) as usize];
+                let inv = 255 - sa;
+                let blend = |src: u8, d: u8| ((u32::from(src) * sa + u32::from(d) * inv) / 255) as u8;
+                *dst = tiny_skia::PremultipliedColorU8::from_rgba(
+                    blend(rgba[0], dst.red()),
+                    blend(rgba[1], dst.green()),
+                    blend(rgba[2], dst.blue()),
+                    (sa + u32::from(dst.alpha()) * inv / 255).min(255) as u8,
+                )
+                .unwrap_or(*dst);
+            }
+        }
+    };
+    let margin = px.ceil() as i32;
+    let span = text_w.ceil() as i32;
+    let copies = if overflows { 2 } else { 1 };
+    for copy in 0..copies {
+        // Whole-pixel shift of the whole text keeps letter spacing locked with no wobble.
+        let copy_x = clip_x0 + bold_px - offset_px + copy * period_px;
+        if copy_x >= clip_x1 + margin || copy_x + span <= clip_x0 - margin {
+            continue;
+        }
+        let mut pen = 0.0_f32;
+        for c in text.chars() {
+            if Faces::hidden(c) {
+                continue;
+            }
+            if copy_x as f32 + pen > clip_x1 as f32 + px {
+                break;
+            }
+            if let Some(glyph) = faces.glyph(c, px) {
+                let gx = copy_x + (pen + glyph.left as f32).round() as i32;
+                if gx + glyph.width as i32 > clip_x0 && gx < clip_x1 {
+                    put(gx, (y - glyph.top as f32).round() as i32, glyph.width, glyph.height, &glyph.coverage);
+                }
+                pen += glyph.advance;
+            } else {
+                let cached = raster(faces.main, c, px);
+                let (m, bitmap) = (&cached.0, &cached.1);
+                let gx = copy_x + (pen + m.xmin as f32).round() as i32;
+                if gx + m.width as i32 > clip_x0 && gx < clip_x1 {
+                    put(gx, (y - m.height as f32 - m.ymin as f32).round() as i32, m.width, m.height, bitmap);
+                }
+                pen += m.advance_width;
+            }
+        }
+    }
+}
+
 /// The letters of big titles: Italiana by Santiago Orozco, under the SIL Open Font License.
 pub(crate) fn load_display_font() -> Option<Font> {
     Font::from_bytes(include_bytes!("../../assets/fonts/Italiana-Regular.ttf").as_slice(), FontSettings::default()).ok()
@@ -480,5 +767,91 @@ mod tests {
         // Even zero-width characters are looked at only up to the limit.
         let zero = fit(&font, &"\u{200B}".repeat(5000), 17.0, 250.0);
         assert!(zero.chars().count() <= MAX_DRAW_CHARS);
+    }
+
+    #[test]
+    fn marquee_that_fits_never_moves_or_asks_for_frames() {
+        for elapsed in [0.0, 0.5, 2.0, 3.5, 12.0] {
+            let t = Duration::from_secs_f64(elapsed);
+            assert_eq!(marquee_offset(t, 80.0, 100.0, 1.0), 0);
+            assert_eq!(marquee_fades(t, 80.0, 100.0, 1.0), (0.0, 0.0));
+            assert_eq!(marquee_next_wait(t, 80.0, 100.0, 1.0), None);
+            assert_eq!(marquee_offset(t, 100.0, 100.0, 1.5), 0);
+            assert_eq!(marquee_next_wait(t, 100.0, 100.0, 1.5), None);
+        }
+    }
+
+    #[test]
+    fn marquee_rests_moves_by_whole_pixels_and_loops_cleanly() {
+        let (text_w, room, s) = (200.0_f32, 100.0_f32, 1.0_f32);
+        let period = marquee_period(text_w, s);
+        assert_eq!(period, 240);
+        let cycle = 2.0 + period as f64 / 30.0;
+
+        // Resting for 2 s: no offset, left end unfaded, right end faded.
+        for elapsed in [0.0, 0.5, 1.999] {
+            let t = Duration::from_secs_f64(elapsed);
+            assert_eq!(marquee_offset(t, text_w, room, s), 0);
+            assert_eq!(marquee_fades(t, text_w, room, s), (0.0, 1.0));
+        }
+
+        // Moving steadily at 30 px/s; left fade eases in, stays full, then eases back out.
+        assert_eq!(marquee_offset(Duration::from_secs_f64(2.0 + 1.0 / 30.0), text_w, room, s), 1);
+        assert_eq!(marquee_offset(Duration::from_secs_f64(3.0), text_w, room, s), 30);
+        let (start_l, start_r) = marquee_fades(Duration::from_secs_f64(2.0 + 1.0 / 30.0), text_w, room, s);
+        let (mid_l, mid_r) = marquee_fades(Duration::from_secs_f64(4.0), text_w, room, s);
+        let (end_l, end_r) = marquee_fades(Duration::from_secs_f64(cycle - 1.0 / 30.0), text_w, room, s);
+        assert!(start_l > 0.0 && start_l < 0.2 && start_r == 1.0, "start fade {start_l}");
+        assert_eq!((mid_l, mid_r), (1.0, 1.0));
+        assert!(end_l > 0.0 && end_l < 0.2 && end_r == 1.0, "end fade {end_l}");
+
+        // Ends on exactly one whole loop with no jump and rests again.
+        let at_loop = Duration::from_secs_f64(cycle);
+        assert_eq!(marquee_offset(at_loop, text_w, room, s), 0);
+        assert_eq!(marquee_fades(at_loop, text_w, room, s), (0.0, 1.0));
+        assert_eq!(marquee_offset(Duration::from_secs_f64(cycle + 1.5), text_w, room, s), 0);
+        assert_eq!(marquee_offset(Duration::from_secs_f64(cycle + 3.0), text_w, room, s), 30);
+    }
+
+    #[test]
+    fn marquee_next_frame_is_always_later_and_at_most_60_hz() {
+        let min_step = Duration::from_secs_f64(1.0 / 60.0);
+        for s in [1.0_f32, 1.25, 1.5, 2.0, 2.5] {
+            let (text_w, room) = (210.0 * s, 110.0 * s);
+            let cycle = 2.0 + marquee_period(text_w, s) as f64 / (30.0 * s as f64);
+            // Resting wakes when rest ends.
+            let w0 = marquee_next_wait(Duration::ZERO, text_w, room, s).expect("must wake");
+            assert!(w0 > Duration::from_secs_f64(1.9) && w0 <= Duration::from_secs_f64(2.01), "rest wait {w0:?}");
+            // Moving wakes at most 60 times a second and always in the future.
+            for step in 0..80 {
+                let elapsed = Duration::from_secs_f64(2.0 + step as f64 * (cycle - 2.0) / 80.0);
+                let w = marquee_next_wait(elapsed, text_w, room, s).expect("must wake");
+                assert!(w > Duration::ZERO && w >= min_step, "s={s} step={step}: wait={w:?} < {min_step:?}");
+            }
+            let near_end = Duration::from_secs_f64(cycle - 0.0002);
+            let w_end = marquee_next_wait(near_end, text_w, room, s).expect("must wake");
+            assert!(w_end >= min_step, "s={s}: end wait={w_end:?}");
+        }
+    }
+
+    #[test]
+    fn marquee_draws_only_inside_its_room_with_transparent_fades() {
+        let font = load_font().expect("a system font");
+        let text = "A very long song name that scrolls smoothly";
+        let px = 14.0;
+        let text_w = text_width(&font, text, px);
+        let (x, max_w) = (30.0, 80.0);
+        let mut pm = Pixmap::new(160, 40).unwrap();
+        draw_marquee(&mut pm, &font, text, x, 24.0, px, [255, 255, 255, 255], max_w, 1.0, Duration::from_secs(3), text_w);
+        let w = pm.width() as usize;
+        for y in 0..pm.height() as usize {
+            for col in 0..30 {
+                assert_eq!(pm.pixels()[y * w + col].alpha(), 0, "drew left of room at ({col},{y})");
+            }
+            for col in 110..w {
+                assert_eq!(pm.pixels()[y * w + col].alpha(), 0, "drew right of room at ({col},{y})");
+            }
+        }
+        assert!(pm.pixels().iter().any(|p| p.alpha() > 0 && p.alpha() < 255), "faded pixels use alpha");
     }
 }

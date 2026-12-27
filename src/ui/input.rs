@@ -11,10 +11,9 @@ impl App {
         let s = self.ui_scale() as f32;
         // `ry` is the mouse in the window; `cy` is the same spot in the view's own coordinates.
         let (cx, ry) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s);
-        let cy = ry + TAB_SHIFT;
-        let bar_y = self.window_h();
+        let cy = ry - TAB_SHIFT;
 
-        if self.click_alarm_guard(cx, cy, ry, bar_y) {
+        if self.click_alarm_guard(cx, cy, ry) {
             return;
         }
 
@@ -23,8 +22,8 @@ impl App {
             self.end_timer_edit(true);
         }
 
-        // The tab bar, the shelf's Clear button beside it, and the editor that covers the whole notch.
-        if self.click_tab_bar(cx, ry, bar_y) || self.click_shelf_clear(cx, ry, bar_y) || self.click_editor(cx, cy) {
+        // The tab bar, the shelf's Clear button beside it, and the editor that covers the notch below the tab bar.
+        if self.click_tab_bar(cx, ry) || self.click_shelf_clear(cx, ry) || self.click_editor(cx, cy) {
             return;
         }
 

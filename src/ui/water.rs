@@ -131,3 +131,19 @@ impl App {
         self.request_redraw();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn water_layout_clears_the_tab_bar_and_bottom_edge() {
+        let top = TAB_TOP + TAB_PILL_H - TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - 8.0 - TAB_SHIFT;
+        let chip = water_chip_rect(0);
+        let reach = RING.2 + RING_BEAD * 2.0;
+        assert!(chip.1 >= top + 4.0 && chip.1 + chip.3 <= bottom, "chips stay in bounds: {chip:?}");
+        assert!(RING.1 - reach >= top + 4.0 && RING.1 + reach <= bottom, "ring stays in bounds");
+        assert!(WATER_CTRL_Y + 20.0 <= bottom, "controls stay clear of the bottom edge");
+    }
+}
