@@ -132,6 +132,12 @@ fn title_room(width: f32, halves: (f32, f32)) -> f32 {
     width - (EDGE + SLOT + GAP) - TITLE_GAP - (halves.0 + halves.1) - EDGE
 }
 
+/// Settled room for the song's name while this song plays (even if paused and fading out).
+fn closed_settled_room(scroll: &MarqueeState, font: &Font, title: &str, halves: (f32, f32)) -> f32 {
+    let title_goal = scroll.settled_width_fixed(font, title, TITLE_PX, 1.0).ceil().min(TITLE_MAX);
+    title_room(music_needed(title_goal, halves).max(COLLAPSED.0 as f32), halves)
+}
+
 /// Where the middle of the right-hand item sits inside a resting span `(left, width)`.
 fn centre_x_in(fw: f32, (left, width): (f32, f32), right_half: f32, k: f32, s: f32) -> f32 {
     let right = left + width - (EDGE + right_half) * s;
@@ -281,7 +287,7 @@ impl App {
         if self.music_target() == 0.0 {
             return 0.0;
         }
-        let title = self.font.as_ref().map_or(0.0, |font| text_width(font, &self.media.title, TITLE_PX).ceil().min(TITLE_MAX));
+        let title = self.font.as_ref().map_or(0.0, |font| self.music.title_scroll.settled_width_fixed(font, &self.media.title, TITLE_PX, 1.0).ceil().min(TITLE_MAX));
         let needed = music_needed(title, self.centre_halves_goal());
         (needed as f64 - COLLAPSED.0 * self.spring.closed_k).max(0.0)
     }
@@ -315,19 +321,40 @@ impl App {
             && self.notices.until.is_none()
     }
 
+    /// Park the closed notch's marquee clock if the name fits the settled playing width.
+    pub(crate) fn sync_closed_marquee(&mut self) {
+        if self.music.k <= 1e-4 || !self.media.has_session || self.media.title.is_empty() {
+            return;
+        }
+        let s = self.ui_scale() as f32;
+        let halves = self.centre_halves_goal();
+        let Some((text_w, settled_max_w)) = self.font.as_ref().map(|font| {
+            let settled_room = closed_settled_room(&self.music.title_scroll, font, &self.media.title, halves);
+            let text_w = self.music.title_scroll.width_fixed(font, &self.media.title, TITLE_PX * s, s);
+            (text_w, if settled_room > 12.0 { (settled_room + 1.5) * s } else { f32::MAX })
+        }) else {
+            return;
+        };
+        self.music.title_scroll.sync_fit(text_w, settled_max_w);
+    }
+
     /// Ask for a redraw when the closed notch's scrolling song name reaches its next pixel step.
     pub(crate) fn closed_marquee_tick(&mut self, now: Instant) -> Option<Instant> {
         if !self.closed_marquee_running() {
             return None;
         }
         let s = self.ui_scale() as f32;
-        let room = title_room(self.closed_size().0 as f32, (self.music.cl as f32, self.music.cr as f32));
-        if room <= 12.0 {
+        let halves = self.centre_halves_goal();
+        let (text_w, settled_room) = self.font.as_ref().map(|font| {
+            let settled_room = closed_settled_room(&self.music.title_scroll, font, &self.media.title, halves);
+            let text_w = self.music.title_scroll.width_fixed(font, &self.media.title, TITLE_PX * s, s);
+            (text_w, settled_room)
+        })?;
+        if settled_room <= 12.0 {
+            self.music.title_scroll.sync_fit(0.0, 0.0);
             return None;
         }
-        let font = self.font.as_ref()?;
-        let text_w = self.music.title_scroll.width_fixed(font, &self.media.title, TITLE_PX * s, s);
-        let (due, redraw) = self.music.title_scroll.next_tick(now, text_w, (room + 1.5) * s, s)?;
+        let (due, redraw) = self.music.title_scroll.next_tick(now, text_w, (settled_room + 1.5) * s, s)?;
         if redraw {
             self.request_redraw();
         }
@@ -372,7 +399,10 @@ impl App {
             let color = [255, 255, 255, (shown * 255.0) as u8];
             let text_w = self.music.title_scroll.width_fixed(font, &self.media.title, TITLE_PX * s, s);
             if self.settings.motion != settings::Motion::Reduced && text_w > max_w {
-                draw_marquee(pm, font, &self.media.title, left + x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, color, max_w, s, self.music.title_scroll.elapsed(), text_w);
+                let settled_room = closed_settled_room(&self.music.title_scroll, font, &self.media.title, self.centre_halves_goal());
+                let settled_max_w = if settled_room > 12.0 { (settled_room + 1.5) * s } else { f32::MAX };
+                let elapsed = self.music.title_scroll.display_elapsed(text_w, settled_max_w);
+                draw_marquee(pm, font, &self.media.title, left + x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, color, max_w, s, elapsed, text_w);
             } else {
                 draw_text(pm, font, &self.media.title, left + x * s, (height / 2.0 + 4.4) * s, TITLE_PX * s, color, max_w);
             }

@@ -119,7 +119,7 @@ impl App {
         }
         let alpha = alpha * (self.switch.t as f32).clamp(0.0, 1.0);
         let r = shelf_clear_rect();
-        let hit = top_bar_hit(r);
+        let hit = top_bar_hit(r, crate::glass::gap(self.settings.look) as f32);
         let hot = self.hot_t((hit.0, hit.1 - TAB_SHIFT, hit.2, hit.3), s);
         draw_clear_pill(pm, font, (r.0 * s, r.1 * s, r.2 * s, r.3 * s), s, alpha, hot, 10.0 * s, 11.5 * s);
     }
@@ -243,7 +243,7 @@ impl App {
     /// The shelf's Clear button sits beside the tab bar. True when it was pressed.
     pub(crate) fn click_shelf_clear(&mut self, cx: f32, ry: f32) -> bool {
         if self.view == View::Shelf && !self.shelf.items.is_empty() {
-            let r = top_bar_hit(shelf_clear_rect());
+            let r = top_bar_hit(shelf_clear_rect(), crate::glass::gap(self.settings.look) as f32);
             if cx >= r.0 && cx <= r.0 + r.2 && ry >= r.1 && ry <= r.1 + r.3 {
                 // Takes every file off the shelf; the files themselves are never touched.
                 self.shelf.clear();

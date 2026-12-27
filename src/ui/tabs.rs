@@ -32,10 +32,11 @@ const TAB_BUTTON: f32 = 24.0;
 /// above it. Everything that reads the mouse position for the view subtracts this.
 pub(crate) const TAB_SHIFT: f32 = 12.0;
 
-/// Hit area for a control in the top bar: same width as its drawn rect, stretched up to window `y = 0`
-/// so pushing the mouse to the top edge still hits it.
-pub(crate) fn top_bar_hit(r: (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
-    (r.0, 0.0, r.2, r.1 + r.3)
+/// Hit area for a control in the top bar: same width as its drawn rect, stretched up to the top
+/// edge of the screen (including the floating gap) so pushing the mouse there still hits it.
+pub(crate) fn top_bar_hit(r: (f32, f32, f32, f32), gap: f32) -> (f32, f32, f32, f32) {
+    let top = -gap.max(0.0);
+    (r.0, top, r.2, r.1 + r.3 - top)
 }
 
 /// Tab `i` of `count`, centred in the notch, at the top.
@@ -175,10 +176,10 @@ impl App {
         self.request_redraw();
     }
 
-    /// Whether the mouse wheel changes the tab where the mouse is: always over the tab bar, and over
-    /// the tabs whose content has no scrolling of its own.
+    /// Whether the mouse wheel changes the tab where the mouse is: over the tab bar (once the pointer
+    /// has really moved since opening), and over the tabs whose content has no scrolling of its own.
     pub(crate) fn wheel_changes_tab(&self) -> bool {
-        let over_bar = self.pointer.cursor.1 as f32 / self.ui_scale() as f32 <= TAB_TOP + TAB_PILL_H + 4.0;
+        let over_bar = self.pointer.wheel_guard.unlocked() && self.pointer.cursor.1 as f32 / self.ui_scale() as f32 <= TAB_TOP + TAB_PILL_H + 4.0;
         over_bar || matches!(self.view, View::Player | View::Water | View::Weather | View::Prayer | View::Stats | View::Calendar)
     }
 
@@ -220,7 +221,7 @@ impl App {
             let rect = (rect.0 + dx, rect.1, rect.2, rect.3);
             let near = 1.0 - (self.tab_bar.pos - i as f32).abs().min(1.0);
             // The mouse is compared in the view's coordinates, which are this much lower.
-            let hit = top_bar_hit(rect);
+            let hit = top_bar_hit(rect, crate::glass::gap(self.settings.look) as f32);
             let hit = (hit.0, hit.1 - TAB_SHIFT, hit.2, hit.3);
             let glow = self.hot_t(hit, s) * (1.0 - near * 2.0).clamp(0.0, 1.0);
             let cx = rect.0 + rect.2 / 2.0;
@@ -244,10 +245,11 @@ impl App {
     /// A click on one of the tabs goes to that view. True when it was on a tab.
     pub(crate) fn click_tab_bar(&mut self, cx: f32, ry: f32) -> bool {
         let dx = self.tab_dx();
+        let gap = crate::glass::gap(self.settings.look) as f32;
         let tabs = self.visible_tabs();
         for (i, (_, v)) in tabs.iter().enumerate() {
             let r = tab_rect(i, tabs.len());
-            let r = top_bar_hit((r.0 + dx, r.1, r.2, r.3));
+            let r = top_bar_hit((r.0 + dx, r.1, r.2, r.3), gap);
             if cx >= r.0 && cx <= r.0 + r.2 && ry >= r.1 && ry <= r.1 + r.3 {
                 self.go_to_view(*v);
                 return true;
@@ -283,28 +285,31 @@ mod tests {
         assert!(total <= EXPANDED.0 as f32 - 8.0, "tab bar is {total}px wide");
     }
 
-    /// Pushing the mouse to the top edge of the notch (`y = 0`) still hits every tab and Clear,
-    /// without growing the hit area past the bottom of each button.
+    /// Pushing the mouse to the top edge of the screen hits every tab and Clear for both classic and
+    /// floating looks, without growing the hit area past the bottom of each button.
     #[test]
     fn top_bar_hits_reach_the_top_edge() {
         let contains = |r: (f32, f32, f32, f32), x: f32, y: f32| x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3;
-        for i in 0..TABS.len() {
-            let drawn = tab_rect(i, TABS.len());
-            let hit = top_bar_hit(drawn);
-            assert_eq!((hit.0, hit.1, hit.2, hit.1 + hit.3), (drawn.0, 0.0, drawn.2, drawn.1 + drawn.3));
-            let cx = drawn.0 + drawn.2 / 2.0;
-            assert!(contains(hit, cx, 0.0), "y = 0 hits tab {i}");
-            assert!(contains(hit, cx, drawn.1 + drawn.3), "bottom edge hits tab {i}");
-            assert!(!contains(hit, cx, drawn.1 + drawn.3 + 0.5), "below button misses tab {i}");
+        for gap in [0.0_f32, crate::glass::FLOAT_GAP as f32] {
+            let top = -gap;
+            for i in 0..TABS.len() {
+                let drawn = tab_rect(i, TABS.len());
+                let hit = top_bar_hit(drawn, gap);
+                assert_eq!((hit.0, hit.1, hit.2, hit.1 + hit.3), (drawn.0, top, drawn.2, drawn.1 + drawn.3));
+                let cx = drawn.0 + drawn.2 / 2.0;
+                assert!(contains(hit, cx, top), "y = {top} hits tab {i} (gap = {gap})");
+                assert!(contains(hit, cx, drawn.1 + drawn.3), "bottom edge hits tab {i} (gap = {gap})");
+                assert!(!contains(hit, cx, drawn.1 + drawn.3 + 0.5), "below button misses tab {i} (gap = {gap})");
+            }
+            let clear = shelf_clear_rect();
+            let clear_hit = top_bar_hit(clear, gap);
+            assert_eq!((clear_hit.0, clear_hit.1, clear_hit.2, clear_hit.1 + clear_hit.3), (clear.0, top, clear.2, clear.1 + clear.3));
+            let cx = clear.0 + clear.2 / 2.0;
+            assert!(contains(clear_hit, cx, top), "y = {top} hits Clear (gap = {gap})");
+            assert!(contains(clear_hit, cx, clear.1 + clear.3), "bottom edge hits Clear (gap = {gap})");
+            assert!(!contains(clear_hit, cx, clear.1 + clear.3 + 0.5), "below button misses Clear (gap = {gap})");
+            let last_hit = top_bar_hit(tab_rect(TABS.len() - 1, TABS.len()), gap);
+            assert!(last_hit.0 + last_hit.2 < clear_hit.0, "extended hit areas stay apart");
         }
-        let clear = shelf_clear_rect();
-        let clear_hit = top_bar_hit(clear);
-        assert_eq!((clear_hit.0, clear_hit.1, clear_hit.2, clear_hit.1 + clear_hit.3), (clear.0, 0.0, clear.2, clear.1 + clear.3));
-        let cx = clear.0 + clear.2 / 2.0;
-        assert!(contains(clear_hit, cx, 0.0), "y = 0 hits Clear");
-        assert!(contains(clear_hit, cx, clear.1 + clear.3), "bottom edge hits Clear");
-        assert!(!contains(clear_hit, cx, clear.1 + clear.3 + 0.5), "below button misses Clear");
-        let last_hit = top_bar_hit(tab_rect(TABS.len() - 1, TABS.len()));
-        assert!(last_hit.0 + last_hit.2 < clear_hit.0, "extended hit areas stay apart");
     }
 }

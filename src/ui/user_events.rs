@@ -130,13 +130,12 @@ impl App {
             loopback::warm();
         }
         let key = format!("{}|{}", state.title, state.artist);
-        let now = Instant::now();
         if !state.has_session || state.title.is_empty() {
             self.lyric.key.clear();
             self.lyric.state = LyricsState::None;
             self.play.seeked = false;
-            self.music.title_scroll.reset(now);
-            self.play.title_scroll.reset(now);
+            self.music.title_scroll.reset();
+            self.play.title_scroll.reset();
         } else if key != self.lyric.key {
             self.play.seeked = false;
             self.lyric.key = key.clone();
@@ -145,8 +144,8 @@ impl App {
             self.lyric.pos = -1.0;
             self.lyric.v = 0.0;
             (self.art.track_t, self.art.track_v) = (0.0, 0.0);
-            self.music.title_scroll.reset(now);
-            self.play.title_scroll.reset(now);
+            self.music.title_scroll.reset();
+            self.play.title_scroll.reset();
             (self.lyric.duration, self.lyric.refetched) = (state.duration, false);
             lyrics::spawn_fetch(key, state.title.clone(), state.artist.clone(), state.duration, self.settings.lyrics_online, self.proxy.clone());
         } else if !self.lyric.refetched && !state.duration.is_zero() && state.duration.abs_diff(self.lyric.duration) > Duration::from_secs(2) {
