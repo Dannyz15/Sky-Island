@@ -46,11 +46,11 @@
   </tr>
   <tr>
     <td align="center"><img src="assets/screenshots/stats.png" alt="The Stats tab" width="320"><br><sub>Stats</sub></td>
-    <td align="center"><img src="assets/screenshots/timer.png" alt="The Timer tab" width="320"><br><sub>Timer</sub></td>
+    <td align="center"><img src="assets/screenshots/timer.png" alt="The Timer tab during a Focus round" width="320"><br><sub>Timer</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="assets/screenshots/calendar.png" alt="The Calendar tab" width="320"><br><sub>Calendar</sub></td>
-    <td align="center"><img src="assets/screenshots/clipboard.png" alt="The Clipboard tab" width="320"><br><sub>Clipboard</sub></td>
+    <td align="center"><img src="assets/screenshots/clipboard.png" alt="Searching in the Clipboard tab" width="320"><br><sub>Clipboard</sub></td>
   </tr>
   <tr>
     <td align="center" colspan="2"><img src="assets/screenshots/settings.png" alt="The Appearance page in Settings" width="600"><br><sub>Settings</sub></td>
@@ -63,15 +63,15 @@
 | Tab | What it does |
 |---|---|
 | 🎵 **Music** | Now playing, with each song drawn as its own constellation that lights up as it plays (drag along the stars to jump), controls, synced lyrics and a volume slider. |
-| ⏱️ **Timer** | Countdown to the exact second, with an alarm. |
+| ⏱️ **Timer** | Countdown to the exact second, with an alarm. **Focus** repeats work and break times by itself (25 and 5 minutes to start with), with a sound at each change. |
 | 💧 **Water** | Daily glass counter with optional reminders. |
 | 🌤️ **Weather** | Now and the next five days for your city. |
 | 🕌 **Prayer** | Today's prayer times, a countdown and the Hijri date. In Malaysia they are JAKIM's official times for your zone. |
 | 📊 **Stats** | Gauges for the processor, memory and each graphics chip, a live graph, network speed and every drive. |
 | 📂 **Shelf** | Park files by dragging them in; drag them out later. |
-| ✅ **To-do** | Tasks with reminders. |
+| ✅ **To-do** | Tasks with reminders. Deleted one by mistake? **Undo** brings it back within 6 seconds. |
 | 📅 **Calendar** | Month or week view with your tasks. |
-| 📋 **Clipboard** | History of text and pictures; pin text to keep it. |
+| 📋 **Clipboard** | History of text and pictures; search the text you copied, or pin it to keep it. |
 
 Every tab can be switched off in Settings > Tabs. Weather and Prayer need your city (Settings > Weather & Prayer).
 
