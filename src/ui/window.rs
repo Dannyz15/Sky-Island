@@ -247,6 +247,7 @@ impl App {
             || self.eyes_moving()
             || (self.music.k - self.music_target()).abs() > 1e-4
             || (self.music.w - self.music_extra_goal()).abs() > 1e-3
+            || self.music_halves_moving()
             || (self.spring.closed_k - self.closed_target()).abs() > 1e-4
             || (self.target_k() - self.ui_k).abs() > 1e-3
             || (self.view == View::Lyrics && matches!(self.lyric.state, LyricsState::Found(_)) && (self.lyric.pos - self.lyric_target()).abs() > f64::EPSILON)
@@ -501,7 +502,16 @@ impl App {
         let closed_goal = self.closed_target();
         spring(&mut self.spring.closed_k, &mut self.spring.closed_v, closed_goal, dt, 24.0 * speed, 1.0);
         // The closed notch widens for the constellation and the song's name while a song plays, and goes back when it stops.
-        let (omega, zeta) = tune(22.0, 0.85);
+        let (omega, zeta) = tune(super::closed_music::MUSIC_OMEGA, super::closed_music::MUSIC_ZETA);
+        let (goal_l, goal_r) = self.centre_halves_goal();
+        // While no song shows, snap the halves so the next song opens already aligned.
+        if self.music.k <= 1e-4 {
+            (self.music.cl, self.music.clv) = (goal_l as f64, 0.0);
+            (self.music.cr, self.music.crv) = (goal_r as f64, 0.0);
+        } else {
+            spring(&mut self.music.cl, &mut self.music.clv, goal_l as f64, dt, omega, zeta);
+            spring(&mut self.music.cr, &mut self.music.crv, goal_r as f64, dt, omega, zeta);
+        }
         let music_goal = self.music_target();
         spring(&mut self.music.k, &mut self.music.v, music_goal, dt, omega, zeta);
         let extra_goal = self.music_extra_goal();

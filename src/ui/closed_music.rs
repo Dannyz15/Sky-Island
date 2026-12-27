@@ -11,6 +11,11 @@ use tiny_skia::{Color, GradientStop, LinearGradient, Paint, PathBuilder, Point, 
 
 use crate::*;
 
+/// Spring tuning shared by `music.k`, `music.w` and the right-hand item's gliding halves, so the
+/// song, the eyes and the width of the notch move together as one piece.
+pub(crate) const MUSIC_OMEGA: f64 = 22.0;
+pub(crate) const MUSIC_ZETA: f64 = 0.85;
+
 /// How far the closed notch has opened up for the music, and when its light was last drawn.
 pub(crate) struct ClosedMusic {
     /// How wide the closed notch is for the constellation and the song's name (0 = plain, 1 = with them), and how fast that changes.
@@ -19,13 +24,18 @@ pub(crate) struct ClosedMusic {
     /// How much wider than usual the closed notch is for them, in logical pixels, and how fast that changes.
     pub(crate) w: f64,
     pub(crate) wv: f64,
+    /// Gliding room on the left and on the right of the right-hand item's middle, with their speeds.
+    pub(crate) cl: f64,
+    pub(crate) clv: f64,
+    pub(crate) cr: f64,
+    pub(crate) crv: f64,
     /// When the moving light was last drawn.
     pub(crate) bars_at: Instant,
 }
 
 impl Default for ClosedMusic {
     fn default() -> Self {
-        Self { k: 0.0, v: 0.0, w: 0.0, wv: 0.0, bars_at: Instant::now() }
+        Self { k: 0.0, v: 0.0, w: 0.0, wv: 0.0, cl: EYE_HALF as f64, clv: 0.0, cr: EYE_HALF as f64, crv: 0.0, bars_at: Instant::now() }
     }
 }
 
@@ -76,29 +86,95 @@ fn seconds() -> f32 {
     START.get_or_init(Instant::now).elapsed().as_secs_f32()
 }
 
+/// What sits on the right of the closed notch while a song plays (and in the middle without one),
+/// which decides how much room it needs on each side of its centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Centre {
+    Timer,
+    Greeting,
+    Asleep,
+    Eyes,
+    Clock(f32),
+}
+
+fn greeting_right(font: Option<&Font>) -> f32 {
+    let w = font.map_or(14.0, |f| text_width(f, HI_TEXT, HI_PX));
+    (HI_X + w).ceil().max(EYE_HALF)
+}
+
+fn asleep_right(font: Option<&Font>) -> f32 {
+    let end = font.map_or(Z_SMALL_X + 16.0, |f| z_big_x(f) + text_width(f, "Z", Z_BIG_PX));
+    end.ceil().max(EYE_HALF)
+}
+
+/// The room (left of centre, right of centre) reserved for what sits on the right. Eyes always keep
+/// 20 px on the left so the gap to the song's name never changes; asleep and greeting grow only on
+/// the right for the z's or "hi!".
+fn centre_halves(kind: Centre, font: Option<&Font>) -> (f32, f32) {
+    match kind {
+        Centre::Timer => (27.0, 27.0),
+        Centre::Greeting => (EYE_HALF, greeting_right(font)),
+        Centre::Asleep => (EYE_HALF, asleep_right(font)),
+        Centre::Eyes => (EYE_HALF, EYE_HALF),
+        Centre::Clock(w) => (w / 2.0, w / 2.0),
+    }
+}
+
+/// Total width needed for the constellation, song title, and right-hand item.
+fn music_needed(title_w: f32, halves: (f32, f32)) -> f32 {
+    EDGE + SLOT + GAP + title_w + TITLE_GAP + halves.0 + halves.1 + EDGE
+}
+
+/// Room left for the song's name in a closed notch `width` logical pixels wide.
+fn title_room(width: f32, halves: (f32, f32)) -> f32 {
+    width - (EDGE + SLOT + GAP) - TITLE_GAP - (halves.0 + halves.1) - EDGE
+}
+
+/// Where the middle of the right-hand item sits inside a resting span `(left, width)`.
+fn centre_x_in(fw: f32, (left, width): (f32, f32), right_half: f32, k: f32, s: f32) -> f32 {
+    let right = left + width - (EDGE + right_half) * s;
+    fw / 2.0 + (right - fw / 2.0) * k
+}
+
 impl App {
     /// 1 while the closed notch should show the song (the setting is on and a song is playing), else 0.
     pub(crate) fn music_target(&self) -> f64 {
         if self.settings.closed_music && self.media.has_session && self.media.playing { 1.0 } else { 0.0 }
     }
 
-    /// How wide what is in the middle of the closed notch is (the clock, the eyes or the timer), which decides how much
-    /// room the name of the song has.
-    fn centre_width(&self) -> f32 {
+    /// Which right-hand item is showing right now, matching `draw_closed_content` and `draw_companion`.
+    fn centre_kind(&self) -> Centre {
         if self.countdown_running() {
-            return 54.0;
+            return Centre::Timer;
         }
-        // Asleep, the eyes have a "z" and a "Z" beside them.
-        if matches!(self.vis.presence, Presence::Dozing) && self.settings.idle_eyes {
-            return 84.0;
+        if self.settings.idle_eyes && self.eyes.greeting_until.is_some() {
+            return Centre::Greeting;
+        }
+        if !self.previewing() && matches!(self.vis.presence, Presence::Dozing) && self.settings.idle_eyes {
+            return Centre::Asleep;
         }
         if self.centre_is_eyes() || !self.settings.show_clock {
-            return 40.0;
+            return Centre::Eyes;
         }
-        match &self.font {
+        let w = match &self.font {
             Some(font) => ClockText::widest(self.heading_font().unwrap_or(font), self.settings.clock_24h).ceil(),
             None => 70.0,
+        };
+        Centre::Clock(w)
+    }
+
+    /// The final (left, right) room needed for what sits on the right right now.
+    pub(crate) fn centre_halves_goal(&self) -> (f32, f32) {
+        centre_halves(self.centre_kind(), self.font.as_ref())
+    }
+
+    /// Whether the gliding halves are still moving towards their goals while a song shows.
+    pub(crate) fn music_halves_moving(&self) -> bool {
+        if self.music.k <= 1e-4 {
+            return false;
         }
+        let (gl, gr) = self.centre_halves_goal();
+        (self.music.cl - gl as f64).abs() > 1e-3 || (self.music.cr - gr as f64).abs() > 1e-3 || self.music.clv.abs() > 1e-2 || self.music.crv.abs() > 1e-2
     }
 
     /// The part of a notch `fw` pixels wide where what the closed notch shows is laid out: its left end and its width.
@@ -110,9 +186,7 @@ impl App {
     /// right end while a song shows. It stays there while the notch grows round it.
     pub(crate) fn centre_x(&self, s: f32, fw: f32) -> f32 {
         let k = self.music.k.clamp(0.0, 1.0) as f32;
-        let (left, width) = self.closed_span(s, fw);
-        let right = left + width - (EDGE + self.centre_width() / 2.0) * s;
-        fw / 2.0 + (right - fw / 2.0) * k
+        centre_x_in(fw, self.closed_span(s, fw), self.music.cr as f32, k, s)
     }
 
     /// How much wider than usual the closed notch is while a song shows: just enough for the constellation, the name of the song
@@ -122,7 +196,7 @@ impl App {
             return 0.0;
         }
         let title = self.font.as_ref().map_or(0.0, |font| text_width(font, &self.media.title, TITLE_PX).ceil().min(TITLE_MAX));
-        let needed = EDGE + SLOT + GAP + title + TITLE_GAP + self.centre_width() + EDGE;
+        let needed = music_needed(title, self.centre_halves_goal());
         (needed as f64 - COLLAPSED.0 * self.spring.closed_k).max(0.0)
     }
 
@@ -175,7 +249,7 @@ impl App {
         // The name of the song, in the room that is left; it fades in with a new song.
         let Some(font) = &self.font else { return };
         let x = EDGE + SLOT + GAP;
-        let room = width / s - x - TITLE_GAP - self.centre_width() - EDGE;
+        let room = title_room(width / s, (self.music.cl as f32, self.music.cr as f32));
         if room > 12.0 {
             // A little to spare, so that a name that just fits is not cut because of rounding.
             let shown = a * a * self.art.track_t.clamp(0.0, 1.0) as f32;
@@ -238,5 +312,148 @@ mod tests {
         assert!(samples.iter().all(|p| (0.0..=1.0).contains(p)));
         let beats = samples.windows(2).filter(|w| w[0] < 0.5 && w[1] >= 0.5).count();
         assert!((9..=14).contains(&beats), "{beats} beats in 6 seconds at about 1.9 a second");
+    }
+
+    #[test]
+    fn the_halves_match_each_state() {
+        let font = load_font().expect("a system font");
+        assert_eq!(centre_halves(Centre::Eyes, Some(&font)), (20.0, 20.0));
+        assert_eq!(centre_halves(Centre::Timer, Some(&font)), (27.0, 27.0));
+        assert_eq!(centre_halves(Centre::Clock(62.0), Some(&font)), (31.0, 31.0));
+        assert_eq!(centre_halves(Centre::Clock(63.0), Some(&font)), (31.5, 31.5));
+
+        let asleep = centre_halves(Centre::Asleep, Some(&font));
+        assert_eq!(asleep.0, 20.0);
+        assert_eq!(asleep.1, (z_big_x(&font) + text_width(&font, "Z", Z_BIG_PX)).ceil());
+        assert!(asleep.1 > 20.0, "asleep grows on the right for the z's: {asleep:?}");
+
+        let greeting = centre_halves(Centre::Greeting, Some(&font));
+        assert_eq!(greeting.0, 20.0);
+        assert_eq!(greeting.1, (HI_X + text_width(&font, HI_TEXT, HI_PX)).ceil());
+        assert!(greeting.1 > 20.0, "greeting grows on the right for hi!: {greeting:?}");
+
+        let asleep_no_font = centre_halves(Centre::Asleep, None);
+        let greeting_no_font = centre_halves(Centre::Greeting, None);
+        assert!(asleep_no_font.0 == 20.0 && asleep_no_font.1 > 20.0);
+        assert!(greeting_no_font.0 == 20.0 && greeting_no_font.1 > 20.0);
+    }
+
+    #[test]
+    fn the_gap_to_the_song_name_is_the_same_in_all_eye_states() {
+        let font = load_font().expect("a system font");
+        for title_w in [20.0, 55.0, TITLE_MAX] {
+            for kind in [Centre::Eyes, Centre::Asleep, Centre::Greeting] {
+                let halves = centre_halves(kind, Some(&font));
+                let width = music_needed(title_w, halves).max(COLLAPSED.0 as f32);
+                let cx = centre_x_in(width, resting_span(width, width), halves.1, 1.0, 1.0);
+                let room = title_room(width, halves);
+                let eyes_left = cx - halves.0;
+                let name_right = EDGE + SLOT + GAP + room;
+                assert!((room - title_w).abs() < 1e-4, "{kind:?} title {title_w}: room {room}");
+                assert!((eyes_left - name_right - TITLE_GAP).abs() < 1e-4, "{kind:?} title {title_w}: gap {}", eyes_left - name_right);
+            }
+        }
+    }
+
+    #[test]
+    fn the_zs_and_hi_end_inside_the_notch_and_clear_the_top_and_eyes() {
+        let font = load_font().expect("a system font");
+        let title_w = 55.0;
+        let eye_right = 13.0 + 5.0 * 0.3_f32.cos() + 1.1;
+
+        let asleep = centre_halves(Centre::Asleep, Some(&font));
+        let asleep_w = music_needed(title_w, asleep).max(COLLAPSED.0 as f32);
+        let asleep_cx = centre_x_in(asleep_w, resting_span(asleep_w, asleep_w), asleep.1, 1.0, 1.0);
+        let z_small_end = asleep_cx + Z_SMALL_X + text_width(&font, "z", Z_SMALL_PX);
+        let z_big_start = asleep_cx + z_big_x(&font);
+        let z_big_end = z_big_start + text_width(&font, "Z", Z_BIG_PX);
+        assert!(Z_SMALL_X > eye_right, "z clears the resting right eye ({Z_SMALL_X} vs {eye_right})");
+        assert!(z_big_start - z_small_end >= Z_GAP - 1e-3, "Z clears z ({} vs {})", z_big_start, z_small_end);
+        assert!(asleep_w - z_big_end >= EDGE - 3.0, "Z ends {} px before the right edge", asleep_w - z_big_end);
+
+        for closed_k in [1.0_f32, 0.8] {
+            for s in [1.0_f32, 1.5, 2.0] {
+                let height = COLLAPSED.1 as f32 * closed_k * s;
+                let cy = height / 2.0;
+                let (z_small_y, z_big_y) = z_baselines(&font, cy, s);
+                let zm = font.metrics('Z', Z_BIG_PX * s);
+                let top = z_big_y - zm.height as f32 - zm.ymin as f32;
+                assert!(top >= 3.0 * s - 1e-3, "closed_k {closed_k} scale {s}: Z top {top} < {}", 3.0 * s);
+                assert!(z_big_y < z_small_y, "closed_k {closed_k} scale {s}: Z sits above z ({z_big_y} vs {z_small_y})");
+                assert!(z_small_y < height - 2.0 * s, "closed_k {closed_k} scale {s}: z fits below ({z_small_y} vs {height})");
+            }
+        }
+
+        let greeting = centre_halves(Centre::Greeting, Some(&font));
+        let greeting_w = music_needed(title_w, greeting).max(COLLAPSED.0 as f32);
+        let greeting_cx = centre_x_in(greeting_w, resting_span(greeting_w, greeting_w), greeting.1, 1.0, 1.0);
+        let hi_end = greeting_cx + HI_X + text_width(&font, HI_TEXT, HI_PX);
+        assert!(HI_X > eye_right, "hi! clears the resting right eye ({HI_X} vs {eye_right})");
+        assert!(greeting_w - hi_end >= EDGE - 3.0, "hi! ends {} px before the right edge", greeting_w - hi_end);
+    }
+
+    #[test]
+    fn gliding_never_makes_the_eyes_overlap_the_song_name() {
+        let font = load_font().expect("a system font");
+        let extra = |title_w: f32, halves: (f32, f32)| (music_needed(title_w, halves) as f64 - COLLAPSED.0).max(0.0);
+        let pairs = [
+            (Centre::Eyes, Centre::Asleep),
+            (Centre::Asleep, Centre::Greeting),
+            (Centre::Greeting, Centre::Eyes),
+            (Centre::Clock(68.0), Centre::Eyes),
+            (Centre::Eyes, Centre::Clock(68.0)),
+            (Centre::Timer, Centre::Eyes),
+            (Centre::Clock(68.0), Centre::Asleep),
+            (Centre::Asleep, Centre::Timer),
+        ];
+
+        for title_w in [20.0_f32, 55.0, TITLE_MAX] {
+            for (speed, bounce) in [(0.6, true), (1.0, true), (1.7, true), (8.0, false)] {
+                let (omega, zeta) = (MUSIC_OMEGA * speed, if bounce { MUSIC_ZETA } else { 1.0 });
+                for (from_kind, to_kind) in pairs {
+                    let from = centre_halves(from_kind, Some(&font));
+                    let to = centre_halves(to_kind, Some(&font));
+                    let (mut w, mut wv) = (extra(title_w, from), 0.0);
+                    let (mut cl, mut clv) = (from.0 as f64, 0.0);
+                    let (mut cr, mut crv) = (from.1 as f64, 0.0);
+                    let goal_w = extra(title_w, to);
+
+                    for step in 0..240 {
+                        motion::spring(&mut w, &mut wv, goal_w, 1.0 / 60.0, omega, zeta);
+                        motion::spring(&mut cl, &mut clv, to.0 as f64, 1.0 / 60.0, omega, zeta);
+                        motion::spring(&mut cr, &mut crv, to.1 as f64, 1.0 / 60.0, omega, zeta);
+                        let width = (COLLAPSED.0 + w.max(0.0)) as f32;
+                        let halves = (cl as f32, cr as f32);
+                        let room = title_room(width, halves);
+                        let cx = centre_x_in(width, resting_span(width, width), halves.1, 1.0, 1.0);
+                        let item_left = cx - halves.0;
+                        let name_right = EDGE + SLOT + GAP + room.min(title_w);
+                        assert!(item_left - name_right >= TITLE_GAP - 1e-3, "{from_kind:?}->{to_kind:?} step {step}: gap {}", item_left - name_right);
+                        assert!((room - title_w).abs() < 1e-2, "{from_kind:?}->{to_kind:?} step {step}: room {room} vs {title_w}");
+                    }
+                    assert_eq!((w, wv, cl, clv, cr, crv), (goal_w, 0.0, to.0 as f64, 0.0, to.1 as f64, 0.0));
+                }
+            }
+        }
+
+        // Mid-glide reversals keep the same gap too.
+        let title_w = 55.0_f32;
+        let start = centre_halves(Centre::Eyes, Some(&font));
+        let (mut w, mut wv) = (extra(title_w, start), 0.0);
+        let (mut cl, mut clv) = (start.0 as f64, 0.0);
+        let (mut cr, mut crv) = (start.1 as f64, 0.0);
+        for target_kind in [Centre::Asleep, Centre::Greeting, Centre::Clock(68.0), Centre::Eyes] {
+            let to = centre_halves(target_kind, Some(&font));
+            let goal_w = extra(title_w, to);
+            for _ in 0..6 {
+                motion::spring(&mut w, &mut wv, goal_w, 1.0 / 60.0, MUSIC_OMEGA, MUSIC_ZETA);
+                motion::spring(&mut cl, &mut clv, to.0 as f64, 1.0 / 60.0, MUSIC_OMEGA, MUSIC_ZETA);
+                motion::spring(&mut cr, &mut crv, to.1 as f64, 1.0 / 60.0, MUSIC_OMEGA, MUSIC_ZETA);
+                let width = (COLLAPSED.0 + w.max(0.0)) as f32;
+                let room = title_room(width, (cl as f32, cr as f32));
+                let cx = centre_x_in(width, resting_span(width, width), cr as f32, 1.0, 1.0);
+                assert!((cx - cl as f32) - (EDGE + SLOT + GAP + room.min(title_w)) >= TITLE_GAP - 1e-3);
+            }
+        }
     }
 }
