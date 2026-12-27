@@ -23,11 +23,15 @@ pub struct History {
     pinned: Vec<bool>,
     /// First visible row.
     pub scroll: usize,
+    /// Active search text, kept in memory only; empty shows every entry.
+    filter: String,
+    /// Lowercased `filter`, kept ready so filtering does not fold it on every item.
+    filter_lower: String,
 }
 
 impl History {
     pub fn new() -> Self {
-        Self { items: Vec::new(), copied: Vec::new(), pinned: Vec::new(), scroll: 0 }
+        Self { items: Vec::new(), copied: Vec::new(), pinned: Vec::new(), scroll: 0, filter: String::new(), filter_lower: String::new() }
     }
 
     /// Add something copied, at the top. Blank text is ignored, and copying the same thing again moves
@@ -167,19 +171,57 @@ impl History {
         self.scroll = 0;
     }
 
+    /// Current search text, empty when unfiltered.
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// Filter the list by `query` (case-insensitive, text only). Resets scroll when the query changes.
+    pub fn set_filter(&mut self, query: &str) {
+        if self.filter != query {
+            self.filter.clear();
+            self.filter.push_str(query);
+            self.filter_lower = fold_lower(query);
+            self.scroll = 0;
+        }
+    }
+
+    /// Whether `item` stays under the current filter. Images are hidden while something is typed.
+    fn matches(&self, item: &Content) -> bool {
+        if self.filter_lower.is_empty() {
+            return true;
+        }
+        match item {
+            Content::Text(t) => fold_lower(&preview(t)).contains(&self.filter_lower),
+            Content::Image(_) => false,
+        }
+    }
+
+    /// How many entries pass the current filter (all of them when nothing is typed).
+    pub fn visible_count(&self) -> usize {
+        if self.filter_lower.is_empty() { self.items.len() } else { self.items.iter().filter(|c| self.matches(c)).count() }
+    }
+
     pub fn scroll_by(&mut self, rows: isize) {
         self.scroll = (self.scroll as isize + rows).max(0) as usize;
         self.clamp_scroll();
     }
 
     fn clamp_scroll(&mut self) {
-        self.scroll = self.scroll.min(self.items.len().saturating_sub(VISIBLE));
+        self.scroll = self.scroll.min(self.visible_count().saturating_sub(VISIBLE));
     }
 
-    /// Entry index shown in a visible row, if there is one.
+    /// Entry index in `items` shown in a visible row, if there is one.
     pub fn index_at(&self, row: usize) -> Option<usize> {
-        let i = self.scroll + row;
-        (row < VISIBLE && i < self.items.len()).then_some(i)
+        if row >= VISIBLE {
+            return None;
+        }
+        let target = self.scroll + row;
+        if self.filter_lower.is_empty() {
+            (target < self.items.len()).then_some(target)
+        } else {
+            self.items.iter().enumerate().filter(|(_, c)| self.matches(c)).nth(target).map(|(i, _)| i)
+        }
     }
 }
 
@@ -207,6 +249,49 @@ pub fn save_pinned(history: &History) {
 /// One line for the list: line breaks and runs of spaces become a single space.
 pub fn preview(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Lowercase `text` character by character so matching and highlight spans use the same folding.
+fn fold_lower(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Byte range `(start, end)` in `haystack` of the first case-insensitive match of `needle`.
+/// Always returns valid UTF-8 char boundaries in `haystack`, even when lowercasing changes length.
+pub fn find_match(haystack: &str, needle: &str) -> Option<(usize, usize)> {
+    let needle_lower = fold_lower(needle);
+    if needle_lower.is_empty() {
+        return None;
+    }
+    let mut lower = String::with_capacity(haystack.len());
+    let mut spans: Vec<(usize, usize)> = Vec::with_capacity(haystack.len());
+    for (orig_start, ch) in haystack.char_indices() {
+        let orig_end = orig_start + ch.len_utf8();
+        for lc in ch.to_lowercase() {
+            lower.push(lc);
+        }
+        spans.resize(lower.len(), (orig_start, orig_end));
+    }
+    let pos = lower.find(&needle_lower)?;
+    let last = pos + needle_lower.len() - 1;
+    let orig_start = spans.get(pos)?.0;
+    let orig_end = spans.get(last)?.1;
+    Some((orig_start, orig_end))
+}
+
+/// Split `text[..visible_end]` into `(before, matched, after)` for a match at `range`.
+/// Returns `None` when the match starts at or after `visible_end`, so it cannot be seen.
+pub fn split_visible_match(text: &str, range: (usize, usize), visible_end: usize) -> Option<(&str, &str, &str)> {
+    let visible_end = visible_end.min(text.len());
+    let (start, end) = range;
+    if start >= visible_end || start >= end || end > text.len() {
+        return None;
+    }
+    let vis_end = end.min(visible_end);
+    if !text.is_char_boundary(start) || !text.is_char_boundary(vis_end) || !text.is_char_boundary(visible_end) {
+        return None;
+    }
+    Some((&text[..start], &text[start..vis_end], &text[vis_end..visible_end]))
 }
 
 #[cfg(test)]
@@ -416,5 +501,135 @@ mod tests {
         let mut h = History::new();
         h.add(fake_image(MAX_IMAGE_BYTES + 10, 1));
         assert_eq!(h.items.len(), 1, "the newest entry is never evicted");
+    }
+
+    #[test]
+    fn filter_ignores_case_hides_pictures_and_restores_all_when_cleared() {
+        let mut h = History::new();
+        h.add(text("alpha one"));
+        h.add(fake_image(20, 1));
+        h.add(text("Beta\n\tTwo"));
+        h.add(text("GAMMA beta"));
+
+        assert_eq!(h.visible_count(), 4);
+        h.set_filter("BETA");
+        assert_eq!(h.visible_count(), 2, "only matching text entries stay; image is hidden");
+        assert_eq!(h.index_at(0), Some(0));
+        assert_eq!(h.index_at(1), Some(1));
+        assert_eq!(h.index_at(2), None);
+
+        // Collapsed whitespace matches like the preview shown in the list.
+        h.set_filter("beta two");
+        assert_eq!(h.visible_count(), 1);
+        assert_eq!(h.index_at(0), Some(1));
+
+        // Nothing matches returns zero and no rows.
+        h.set_filter("nothing here");
+        assert_eq!(h.visible_count(), 0);
+        assert_eq!(h.index_at(0), None);
+
+        // Clearing the filter brings every entry back, including the picture.
+        h.set_filter("");
+        assert_eq!(h.visible_count(), 4);
+        assert!(matches!(h.index_at(2).map(|i| &h.items[i]), Some(Content::Image(_))));
+    }
+
+    #[test]
+    fn scrolling_a_filtered_list_stays_in_range() {
+        let mut h = History::new();
+        for i in 0..8 {
+            if i % 2 == 0 {
+                h.add(text(&format!("match {i}")));
+            } else {
+                h.add(text(&format!("other {i}")));
+            }
+        }
+        h.add(fake_image(16, 2));
+        h.add(text("MATCH top"));
+
+        h.set_filter("match");
+        assert_eq!(h.visible_count(), 5);
+        assert_eq!(h.scroll, 0);
+        h.scroll_by(1);
+        assert_eq!(h.scroll, 1);
+        let row0 = h.index_at(0).unwrap();
+        assert!(matches!(&h.items[row0], Content::Text(t) if t == "match 6"));
+
+        // 5 matches with 3 visible rows: scroll clamps at 2.
+        h.scroll_by(10);
+        assert_eq!(h.scroll, 2);
+        let last = h.index_at(VISIBLE - 1).unwrap();
+        assert!(matches!(&h.items[last], Content::Text(t) if t == "match 0"));
+        assert_eq!(h.index_at(VISIBLE), None);
+
+        h.scroll_by(-10);
+        assert_eq!(h.scroll, 0);
+    }
+
+    #[test]
+    fn pin_and_remove_hit_the_right_entry_while_filtered() {
+        let mut h = History::new();
+        h.add(text("keep old"));
+        h.add(text("unrelated"));
+        h.add(fake_image(12, 3));
+        h.add(text("keep mid"));
+        h.add(text("keep top"));
+        h.add(text("keep newest"));
+
+        h.set_filter("keep");
+        assert_eq!(h.visible_count(), 4);
+        h.scroll_by(1);
+        assert_eq!(h.scroll, 1);
+
+        // Visible row 2 at scroll 1 is "keep old" (at the bottom of the full list).
+        let idx = h.index_at(2).unwrap();
+        assert!(matches!(&h.items[idx], Content::Text(t) if t == "keep old"));
+        assert!(h.toggle_pin(idx));
+        assert!(h.is_pinned(0));
+        assert!(matches!(&h.items[0], Content::Text(t) if t == "keep old"));
+
+        // Removing a matching entry removes that exact entry and clamps filtered scroll.
+        let del = h.index_at(1).unwrap();
+        let removed_text = match &h.items[del] {
+            Content::Text(t) => t.clone(),
+            Content::Image(_) => String::new(),
+        };
+        h.remove(del);
+        assert_eq!(h.visible_count(), 3);
+        assert_eq!(h.scroll, 0, "scroll clamps to 3 - VISIBLE");
+        assert!(h.items.iter().all(|c| !matches!(c, Content::Text(t) if t == &removed_text)));
+        assert!(h.items.iter().any(|c| matches!(c, Content::Text(t) if t == "unrelated")));
+    }
+
+    #[test]
+    fn match_spans_respect_utf8_when_case_changes_length() {
+        assert_eq!(find_match("Hello World", "world"), Some((6, 11)));
+        assert_eq!(find_match("Hello", ""), None);
+
+        // Turkish dotted I (2 bytes) lowercases to 'i' + combining dot (3 bytes, 2 chars).
+        let turkish = "İabc";
+        let span = find_match(turkish, "abc").unwrap();
+        assert_eq!(&turkish[span.0..span.1], "abc");
+        let span_i = find_match(turkish, "i").unwrap();
+        assert_eq!(&turkish[span_i.0..span_i.1], "İ");
+        let span_cap = find_match(turkish, "İ").unwrap();
+        assert_eq!(&turkish[span_cap.0..span_cap.1], "İ");
+
+        // Capital sharp S (3 bytes) lowercases to 'ß' (2 bytes).
+        let german = "STRAẞE";
+        let span_e = find_match(german, "e").unwrap();
+        assert_eq!(&german[span_e.0..span_e.1], "E");
+        let span_ss = find_match(german, "ß").unwrap();
+        assert_eq!(&german[span_ss.0..span_ss.1], "ẞ");
+
+        // 'Ⱥ' (2 bytes) lowercases to 'ⱥ' (3 bytes).
+        let latin = "Ⱥx";
+        let span_x = find_match(latin, "x").unwrap();
+        assert_eq!(&latin[span_x.0..span_x.1], "x");
+
+        // Cutting a visible prefix hides matches past the cut and trims matches crossing it.
+        assert_eq!(split_visible_match("hello world", (6, 11), 11), Some(("hello ", "world", "")));
+        assert_eq!(split_visible_match("hello world", (6, 11), 9), Some(("hello ", "wor", "")));
+        assert_eq!(split_visible_match("hello world", (6, 11), 6), None);
     }
 }

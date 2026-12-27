@@ -8,6 +8,7 @@ mod clipboard;
 mod dragdrop;
 mod edge;
 mod editor;
+mod focus;
 mod gfx;
 mod glass;
 mod hotkey;
@@ -64,6 +65,7 @@ use winit::platform::windows::WindowAttributesExtWindows;
 use winit::window::{Theme, Window, WindowId, WindowLevel};
 
 use clipboard::History;
+use focus::Focus;
 use lyrics::Line;
 use media::{Command, MediaHandle, MediaState};
 use motion::{Glows, spring};
@@ -180,6 +182,7 @@ struct App {
     timer: Timer,
     /// Typing a number into the timer.
     timer_entry: ui::TimerEntry,
+    focus: Focus,
     water: Water,
     shelf: Shelf,
     /// x
@@ -300,6 +303,7 @@ impl App {
             lyric: ui::LyricsView::default(),
             timer: Timer::load(),
             timer_entry: ui::TimerEntry::default(),
+            focus: Focus::load(),
             water: Water::new(today(), Instant::now()),
             shelf: {
                 let mut shelf = Shelf::new();

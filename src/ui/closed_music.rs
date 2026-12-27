@@ -85,7 +85,7 @@ impl App {
     /// How wide what is in the middle of the closed notch is (the clock, the eyes or the timer), which decides how much
     /// room the name of the song has.
     fn centre_width(&self) -> f32 {
-        if self.timer.running() {
+        if self.countdown_running() {
             return 54.0;
         }
         // Asleep, the eyes have a "z" and a "Z" beside them.

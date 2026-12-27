@@ -5,6 +5,35 @@ use crate::*;
 // To-do view, in logical pixels.
 const TODO_FIELD: (f32, f32, f32, f32) = (24.0, 34.0, 372.0, 24.0);
 
+/// The Undo pill on the right of `TODO_FIELD`, centred above the shrinking countdown line.
+const TODO_UNDO: (f32, f32, f32, f32) = (338.0, 35.0, 56.0, 20.0);
+
+/// The thin line along the flat bottom of `TODO_FIELD` that shrinks while Undo is offered.
+const TODO_UNDO_BAR: (f32, f32, f32, f32) = (TODO_FIELD.0 + 12.0, TODO_FIELD.1 + TODO_FIELD.3 - 2.0, TODO_FIELD.2 - 24.0, 1.5);
+
+/// `Deleted "<text>"` fitted into `max_w` pixels: when the task's text is too long,
+/// the task text itself is shortened with an ellipsis so the closing quote still shows.
+fn deleted_label(font: &Font, text: &str, px: f32, max_w: f32) -> String {
+    let full = format!("Deleted \"{text}\"");
+    if text_width(font, &full, px) <= max_w {
+        return full;
+    }
+    let stops: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    let (mut lo, mut hi) = (0, stops.len().saturating_sub(1));
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        let end = stops[mid];
+        let candidate = format!("Deleted \"{text}…\"", text = &text[..end]);
+        if text_width(font, &candidate, px) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let end = stops.get(lo).copied().unwrap_or(0);
+    format!("Deleted \"{}…\"", text[..end].trim_end())
+}
+
 pub(crate) const TODO_ROWS_Y: f32 = 64.0;
 
 pub(crate) const TODO_ROW_H: f32 = 24.0;
@@ -38,6 +67,7 @@ impl App {
     /// Open the editor for a new task, or for the task at `target`. Remember which app had focus,
     /// then take it so key presses reach us.
     pub(crate) fn start_editing(&mut self, target: Option<usize>) {
+        self.todo.clear_undo();
         self.remember_foreground();
         let clock = clock_now();
         match target.and_then(|i| self.todo.tasks.get(i).map(|task| (i, task))) {
@@ -97,7 +127,7 @@ impl App {
         self.todo_scroll_bar(pm, s, alpha);
     }
 
-    /// The "Add a task" field, which also shows a banner when a reminder fires.
+    /// The "Add a task" field, which also shows a reminder banner or an Undo prompt after deleting a task.
     fn todo_field(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         let Some(font) = &self.font else { return };
         let heading = self.heading_font().unwrap_or(font);
@@ -106,10 +136,9 @@ impl App {
         let grey = [165, 165, 175, a];
         let rgb = constellation::LIGHT;
         let amber = [rgb[0], rgb[1], rgb[2], a];
-        // "Add a task" field, which also shows a banner when a reminder fires.
+        // "Add a task" field, which also shows a banner when a reminder fires or after deleting a task.
         let field = TODO_FIELD;
         let (fx, fy, fw, fh) = field;
-        let hot = self.hot_t(field, s);
         if self.notices.alert_until.is_some() {
             gfx::gradient_rounded(
                 pm,
@@ -124,7 +153,37 @@ impl App {
             );
             gfx::stroke_rounded(pm, fx * s + 0.5 * s, fy * s + 0.5 * s, fw * s - s, fh * s - s, 12.0 * s, s, [rgb[0], rgb[1], rgb[2], (alpha * 120.0) as u8]);
             draw_text(pm, heading, &self.notices.alert_msg, (fx + 12.0) * s, (fy + 16.0) * s, 12.0 * s, white, (fw - 24.0) * s);
+        } else if let Some((text, left)) = self.todo.undo_banner(Instant::now()) {
+            draw_card(pm, field, 12.0, s, alpha, 0.0, rgb);
+            if !theme::is_glass() {
+                gfx::stroke_rounded(pm, fx * s + 0.5 * s, fy * s + 0.5 * s, fw * s - s, fh * s - s, 12.0 * s, s, constellation::tone(constellation::LIGHT, alpha * 0.35));
+            }
+            let max_w = (TODO_UNDO.0 - (fx + 12.0) - 8.0) * s;
+            let msg = deleted_label(font, text, 12.5 * s, max_w);
+            draw_text(pm, font, &msg, (fx + 12.0) * s, (fy + 15.5) * s, 12.5 * s, white, max_w);
+
+            // Undo pill on the right.
+            let hot = self.hot_t(TODO_UNDO, s);
+            let (ux, uy, uw, uh) = TODO_UNDO;
+            let at = (ux * s, uy * s, uw * s, uh * s);
+            let undo_ink = if theme::is_glass() {
+                gfx::glass_piece(pm, at.0, at.1, at.2, at.3, at.3 / 2.0, alpha * pick(1.15, 0.85, hot), Some(constellation::LIGHT), s);
+                white
+            } else {
+                constellation::fill_pill(pm, at, at.3 / 2.0, constellation::tone(constellation::LIGHT, alpha * pick(1.0, 0.85, hot)));
+                constellation::on_light(alpha)
+            };
+            draw_text_centered(pm, heading, "Undo", (ux + uw / 2.0) * s, (uy + 14.2) * s, 12.0 * s, undo_ink, (uw - 8.0) * s);
+
+            // Thin countdown line along the flat bottom of the box.
+            let (lx, ly, lw, lh) = TODO_UNDO_BAR;
+            fill_rounded(pm, lx * s, ly * s, lw * s, lh * s, (lh / 2.0) * s, constellation::track(alpha * 0.5));
+            let fill_w = lw * left * s;
+            if fill_w > 0.5 * s {
+                fill_rounded(pm, lx * s, ly * s, fill_w, lh * s, (lh / 2.0) * s, constellation::tone(constellation::LIGHT, alpha * 0.9));
+            }
         } else {
+            let hot = self.hot_t(field, s);
             draw_card(pm, field, 12.0, s, alpha, hot, rgb);
             constellation::fill_oval(pm, (fx + 7.0) * s, (fy + fh / 2.0 - 8.0) * s, 16.0 * s, 16.0 * s, amber);
             fill_rect(pm, (fx + 15.0 - 4.0) * s, (fy + fh / 2.0 - 0.75) * s, 8.0 * s, 1.5 * s, constellation::on_light(alpha));
@@ -371,7 +430,13 @@ impl App {
     /// A click in the To-do view. (`cx`, `cy`) is the spot in the view's own coordinates.
     pub(crate) fn click_todo(&mut self, cx: f32, cy: f32) {
         let inside = |r: (f32, f32, f32, f32)| cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3;
+        let now = Instant::now();
         if inside(TODO_FIELD) {
+            if self.notices.alert_until.is_none() && self.todo.undo_banner(now).is_some() && cx >= TODO_UNDO.0 {
+                self.todo.undo(now);
+                self.request_redraw();
+                return;
+            }
             self.request_redraw();
             self.start_editing(None);
             return;
@@ -381,7 +446,7 @@ impl App {
         if cx <= 46.0 {
             self.todo.toggle(idx);
         } else if cx >= 372.0 {
-            self.todo.remove(idx);
+            self.todo.remove_undoable(idx, now);
         } else {
             // Anywhere else on a task opens it for editing.
             self.start_editing(Some(idx));
@@ -403,5 +468,38 @@ impl App {
         }
         self.request_redraw();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_controls_fit_inside_the_field_without_overlapping() {
+        let (fx, fy, fw, fh) = TODO_FIELD;
+        let (ux, uy, uw, uh) = TODO_UNDO;
+        let (bx, by, bw, bh) = TODO_UNDO_BAR;
+        assert_eq!(uh, 20.0);
+        assert!(ux > fx + 12.0 + 8.0 && ux + uw < fx + fw);
+        assert!(uy > fy && uy + uh < by, "Undo pill stays above the countdown line");
+        assert!(((uy + uh / 2.0) - (fy + by) / 2.0).abs() < 0.01, "Undo pill is centred above the line");
+        let cap_dist = ((ux + uw - uh / 2.0) - (fx + fw - fh / 2.0)).hypot((uy + uh / 2.0) - (fy + fh / 2.0));
+        assert!(cap_dist + uh / 2.0 <= fh / 2.0, "Undo pill stays inside the rounded end of the box");
+        assert!(bx >= fx + fh / 2.0 && bx + bw <= fx + fw - fh / 2.0, "countdown line stays inside the flat bottom");
+        assert!(by + bh < fy + fh && fy + fh < TODO_ROWS_Y);
+        assert!(TODO_ROWS_Y + todo::VISIBLE as f32 * TODO_ROW_H <= EXPANDED.1 as f32 - TAB_BOTTOM + TAB_SHIFT);
+    }
+
+    #[test]
+    fn long_deleted_task_names_keep_their_closing_quote() {
+        let font = load_font().expect("a system font");
+        assert_eq!(deleted_label(&font, "Call Mum", 12.5, 294.0), "Deleted \"Call Mum\"");
+
+        let long = "Call Mum about picking up the groceries from the market on Saturday morning";
+        let fitted = deleted_label(&font, long, 12.5, 180.0);
+        assert!(fitted.starts_with("Deleted \""), "{fitted}");
+        assert!(fitted.ends_with("…\""), "closing quote stays after ellipsis: {fitted}");
+        assert!(text_width(&font, &fitted, 12.5) <= 180.0);
     }
 }

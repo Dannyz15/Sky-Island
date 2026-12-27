@@ -152,14 +152,24 @@ impl App {
         }
     }
 
-    /// The wheel over a column of the timer.
+    /// The wheel over a column of the timer, or over the Focus work and break lengths.
     pub(super) fn wheel_timer(&mut self, delta: MouseScrollDelta) {
         let dy = wheel(&delta, 1.0, 1.0);
+        if dy == 0.0 {
+            return;
+        }
         let s = self.ui_scale() as f32;
         let (cx, cy) = (self.pointer.cursor.0 as f32 / s, self.pointer.cursor.1 as f32 / s + TAB_SHIFT);
+        let dir = if dy > 0.0 { 1 } else { -1 };
+        if self.showing_focus() {
+            if self.wheel_focus(cx, cy, dir) {
+                self.request_redraw();
+            }
+            return;
+        }
         let column = TIMER_COLS.iter().position(|x| (cx - x).abs() <= 28.0);
-        if let Some(i) = column.filter(|_| dy != 0.0 && (TIMER_PLUS_Y - 12.0..=TIMER_MINUS_Y + 12.0).contains(&cy))
-            && self.timer.adjust(Unit::ALL[i], if dy > 0.0 { 1 } else { -1 })
+        if let Some(i) = column.filter(|_| (TIMER_PLUS_Y - 12.0..=TIMER_MINUS_Y + 12.0).contains(&cy))
+            && self.timer.adjust(Unit::ALL[i], dir)
         {
             self.request_redraw();
         }
@@ -242,6 +252,16 @@ impl App {
                 }
             }
         }
+        self.request_redraw();
+    }
+
+    /// A key pressed while searching the clipboard.
+    pub(super) fn on_clip_search_key(&mut self, event: winit::event::KeyEvent) {
+        self.on_clip_search_key_parts(&event.logical_key, event.text.as_deref());
+    }
+
+    pub(super) fn on_clip_search_key_parts(&mut self, key: &Key, text: Option<&str>) {
+        self.clip_search_key(key, text);
         self.request_redraw();
     }
 }

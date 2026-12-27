@@ -10,7 +10,7 @@ mod pictures;
 #[cfg(windows)]
 mod win;
 
-pub use history::{History, VISIBLE, preview, read_pinned, save_pinned};
+pub use history::{History, VISIBLE, find_match, preview, read_pinned, save_pinned, split_visible_match};
 #[cfg(target_os = "linux")]
 pub use linux::{empty, set_content, set_enabled, spawn_watcher};
 #[cfg(windows)]

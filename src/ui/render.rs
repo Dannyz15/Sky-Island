@@ -87,7 +87,7 @@ impl App {
         match self.view {
             View::Todo => (View::Todo, self.todo.scroll, self.todo.tasks.len(), 0),
             View::Shelf => (View::Shelf, self.shelf.scroll, self.shelf.items.len(), 0),
-            View::Clipboard => (View::Clipboard, self.clip.history.scroll, self.clip.history.items.len(), 0),
+            View::Clipboard => (View::Clipboard, self.clip.history.scroll, self.clip.history.visible_count(), 0),
             View::Calendar => (View::Calendar, 0, self.todo.on_day(self.cal.selected).len(), self.cal.selected),
             v => (v, 0, 0, 0),
         }
@@ -290,8 +290,8 @@ impl App {
     /// the copies of it on the other screens.
     pub(crate) fn draw_closed_content(&self, pixmap: &mut Pixmap, s: f32, fw: f32, collapsed_alpha: f32, notice_alpha: f32) {
         if collapsed_alpha > 0.0 {
-            if let (true, Some(font)) = (self.timer.running(), &self.font) {
-                let text = fmt_remaining(self.timer.remaining(Instant::now()));
+            if let (Some(left), Some(font)) = (self.countdown_remaining(Instant::now()), &self.font) {
+                let text = fmt_remaining(left);
                 let color = [255, 255, 255, (collapsed_alpha * 255.0) as u8];
                 draw_text_centered(pixmap, self.heading_font().unwrap_or(font), &text, self.centre_x(s, fw), (self.closed_size().1 as f32 / 2.0 + 5.0) * s, 13.0 * s, color, fw);
             } else {
@@ -521,7 +521,7 @@ impl App {
     fn row_tops(&self) -> Vec<f32> {
         match self.view {
             View::Todo if !self.todo.tasks.is_empty() => (0..todo::VISIBLE).map(|i| TODO_ROWS_Y + i as f32 * TODO_ROW_H).collect(),
-            View::Clipboard if !self.clip.history.items.is_empty() => (0..clipboard::VISIBLE).map(|i| CLIP_ROWS_Y + i as f32 * CLIP_ROW_H).collect(),
+            View::Clipboard if self.clip.history.visible_count() > 0 => (0..clipboard::VISIBLE).map(|i| CLIP_ROWS_Y + i as f32 * CLIP_ROW_H).collect(),
             View::Shelf if !self.shelf.items.is_empty() => (0..ROWS).map(|i| tile_rect(i * COLS).1).collect(),
             _ => Vec::new(),
         }

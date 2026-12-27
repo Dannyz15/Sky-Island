@@ -2,7 +2,7 @@
 //! so it can be tested. Saved as JSON between runs.
 
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -18,6 +18,9 @@ const MAX_DAY: i64 = 200_000;
 /// Tasks visible at once in the list.
 pub const VISIBLE: usize = 4;
 
+/// How long a deleted task can be brought back.
+pub const UNDO_FOR: Duration = Duration::from_secs(6);
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Task {
     pub text: String,
@@ -30,10 +33,18 @@ pub struct Task {
     pub date: Option<i64>,
 }
 
+struct Removed {
+    task: Task,
+    index: usize,
+    until: Instant,
+}
+
 pub struct Todo {
     pub tasks: Vec<Task>,
     /// First visible row.
     pub scroll: usize,
+    /// The last task deleted from the To-do tab, while Undo is still offered.
+    undo: Option<Removed>,
 }
 
 pub fn unix_now() -> u64 {
@@ -43,7 +54,7 @@ pub fn unix_now() -> u64 {
 impl Todo {
     pub fn new() -> Self {
         let tasks = Self::path().and_then(|p| store::read_json(&p)).map(|v| Self::parse(&v)).unwrap_or_default();
-        Self { tasks, scroll: 0 }
+        Self { tasks, scroll: 0, undo: None }
     }
 
     /// The tasks of a saved list, held to the same limits `add` and `update` keep (the number of tasks, the length of
@@ -67,11 +78,16 @@ impl Todo {
 
     #[cfg(test)]
     fn empty() -> Self {
-        Self { tasks: Vec::new(), scroll: 0 }
+        Self { tasks: Vec::new(), scroll: 0, undo: None }
     }
 
     fn path() -> Option<PathBuf> {
         store::path("todo.json")
+    }
+
+    fn to_json(&self) -> Value {
+        let body: Vec<Value> = self.tasks.iter().map(|t| json!({ "text": t.text, "done": t.done, "due": t.due, "notified": t.notified, "date": t.date })).collect();
+        json!(body)
     }
 
     fn save(&self) {
@@ -80,8 +96,7 @@ impl Todo {
             return;
         }
         if let Some(p) = Self::path() {
-            let body: Vec<Value> = self.tasks.iter().map(|t| json!({ "text": t.text, "done": t.done, "due": t.due, "notified": t.notified, "date": t.date })).collect();
-            store::write(&p, &json!(body).to_string());
+            store::write(&p, &self.to_json().to_string());
         }
     }
 
@@ -93,6 +108,7 @@ impl Todo {
         }
         self.tasks.insert(0, Task { text, done: false, due, notified: false, date });
         self.scroll = 0;
+        self.undo = None;
         self.save();
         true
     }
@@ -107,6 +123,7 @@ impl Todo {
         task.text = text;
         task.due = due;
         task.date = date;
+        self.undo = None;
         self.save();
         true
     }
@@ -121,9 +138,71 @@ impl Todo {
     pub fn remove(&mut self, index: usize) {
         if index < self.tasks.len() {
             self.tasks.remove(index);
+            self.undo = None;
             self.clamp_scroll();
             self.save();
         }
+    }
+
+    /// Remove a task and keep it for Undo until `now + UNDO_FOR`. Saves right away so disk stays right if Undo is not used.
+    pub fn remove_undoable(&mut self, index: usize, now: Instant) -> bool {
+        if index >= self.tasks.len() {
+            return false;
+        }
+        let task = self.tasks.remove(index);
+        self.undo = Some(Removed { task, index, until: now + UNDO_FOR });
+        self.clamp_scroll();
+        self.save();
+        true
+    }
+
+    /// Put the last deleted task back where it was, if its undo window has not run out.
+    pub fn undo(&mut self, now: Instant) -> bool {
+        let Some(removed) = self.undo.take() else { return false };
+        if now >= removed.until {
+            return false;
+        }
+        let at = removed.index.min(self.tasks.len());
+        self.tasks.insert(at, removed.task);
+        // Keep the restored task in view if deleting it had pulled the scroll up.
+        if at < self.scroll {
+            self.scroll = at;
+        } else if at >= self.scroll + VISIBLE {
+            self.scroll = at + 1 - VISIBLE;
+        }
+        self.clamp_scroll();
+        self.save();
+        true
+    }
+
+    /// Drop any waiting Undo (when adding or editing a task, or leaving the To-do tab).
+    pub fn clear_undo(&mut self) {
+        self.undo = None;
+    }
+
+    /// Drop the Undo if its time has run out. True when one was cleared.
+    pub fn expire_undo(&mut self, now: Instant) -> bool {
+        if self.undo.as_ref().is_some_and(|u| now >= u.until) {
+            self.undo = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// When the Undo window ends, for scheduling a wake-up.
+    pub fn undo_until(&self) -> Option<Instant> {
+        self.undo.as_ref().map(|u| u.until)
+    }
+
+    /// The deleted task's text and the part of the undo window left (1 to 0), if still open.
+    pub fn undo_banner(&self, now: Instant) -> Option<(&str, f32)> {
+        let u = self.undo.as_ref()?;
+        let left = u.until.checked_duration_since(now)?;
+        if left.is_zero() {
+            return None;
+        }
+        Some((&u.task.text, (left.as_secs_f32() / UNDO_FOR.as_secs_f32()).clamp(0.0, 1.0)))
     }
 
     pub fn scroll_by(&mut self, rows: isize) {
@@ -328,5 +407,114 @@ mod tests {
         assert_eq!(due_label(NOW + 27 * 3600, NOW), "in 1d 3h");
         assert_eq!(due_label(NOW, NOW), "overdue");
         assert_eq!(due_label(NOW - 5, NOW), "overdue");
+    }
+
+    #[test]
+    fn undo_puts_back_first_middle_and_last_task_with_everything_it_had() {
+        let t0 = Instant::now();
+        let mut t = Todo::empty();
+        // `add` puts newest first, so the order is: Call Mum (0), Buy milk (1), Pay rent (2).
+        t.add("Pay rent", Some(NOW + 3600), Some(20_002));
+        t.add("Buy milk", Some(NOW + 900), Some(20_001));
+        t.add("Call Mum", Some(NOW + 60), Some(20_000));
+        assert_eq!(t.take_due(NOW + 60), Some("Call Mum".to_string()));
+        t.toggle(1);
+        let original = t.tasks.clone();
+
+        for idx in [0, 1, 2] {
+            let expected_text = original[idx].text.clone();
+            assert!(t.remove_undoable(idx, t0));
+            assert_eq!(t.tasks.len(), 2);
+            // Saved JSON reflects the deletion even before Undo expires.
+            assert_eq!(Todo::parse(&t.to_json()), t.tasks);
+            let (label, left) = t.undo_banner(t0 + Duration::from_secs(3)).expect("undo open");
+            assert_eq!(label, expected_text);
+            assert!((left - 0.5).abs() < 0.01);
+
+            assert!(t.undo(t0 + Duration::from_secs(3)));
+            assert_eq!(t.tasks, original, "index {idx} comes back in place with all fields");
+            assert_eq!(Todo::parse(&t.to_json()), original, "saved list matches after restart");
+            assert!(t.undo_until().is_none());
+        }
+
+        // Deleting the only task in a one-task list also comes back.
+        let mut single = Todo::empty();
+        single.add("Alone", Some(NOW + 120), Some(20_010));
+        single.toggle(0);
+        let kept = single.tasks.clone();
+        assert!(single.remove_undoable(0, t0));
+        assert!(single.tasks.is_empty());
+        assert!(single.undo(t0 + Duration::from_secs(1)));
+        assert_eq!(single.tasks, kept);
+
+        // Restoring the last task of a scrolled list scrolls back so it is visible.
+        let mut scrolled = Todo::empty();
+        for i in 0..7 {
+            scrolled.add(&format!("task {i}"), None, None);
+        }
+        scrolled.scroll_by(10);
+        assert_eq!(scrolled.scroll, 3);
+        assert!(scrolled.remove_undoable(6, t0));
+        assert_eq!(scrolled.scroll, 2);
+        assert!(scrolled.undo(t0 + Duration::from_secs(1)));
+        assert_eq!(scrolled.scroll, 3);
+        assert_eq!(scrolled.index_at(VISIBLE - 1), Some(6));
+    }
+
+    #[test]
+    fn undo_stops_when_the_time_runs_out() {
+        let t0 = Instant::now();
+        let mut t = Todo::empty();
+        t.add("Second", None, None);
+        t.add("First", None, None);
+
+        assert!(t.remove_undoable(0, t0));
+        assert!(t.undo_banner(t0 + UNDO_FOR - Duration::from_millis(1)).is_some());
+        assert!(!t.expire_undo(t0 + UNDO_FOR - Duration::from_millis(1)));
+        assert!(t.undo_banner(t0 + UNDO_FOR).is_none());
+        assert!(!t.undo(t0 + UNDO_FOR), "cannot undo once the 6 seconds end");
+        assert_eq!(t.tasks.len(), 1);
+        assert_eq!(t.tasks[0].text, "Second");
+        assert_eq!(Todo::parse(&t.to_json()), t.tasks);
+
+        assert!(t.remove_undoable(0, t0));
+        assert!(t.expire_undo(t0 + UNDO_FOR));
+        assert!(!t.expire_undo(t0 + UNDO_FOR), "expiring again is a no-op");
+        assert!(t.undo_until().is_none());
+        assert!(!t.undo(t0 + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn replacing_adding_editing_or_clearing_drops_previous_undo() {
+        let t0 = Instant::now();
+        let mut t = Todo::empty();
+        t.add("Third", None, None);
+        t.add("Second", None, None);
+        t.add("First", None, None);
+
+        // A second deletion replaces the first: only the last one can come back.
+        assert!(t.remove_undoable(0, t0));
+        assert!(t.remove_undoable(1, t0 + Duration::from_secs(2)));
+        assert_eq!(t.undo_banner(t0 + Duration::from_secs(2)).map(|(s, _)| s), Some("Third"));
+        assert!(t.undo(t0 + Duration::from_secs(7)), "second delete restarted the 6s window");
+        assert_eq!(t.tasks.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), vec!["Second", "Third"]);
+        assert!(!t.undo(t0 + Duration::from_secs(7)));
+
+        // Adding, editing, clearing (leaving tab) and plain remove (Calendar) all clear undo.
+        assert!(t.remove_undoable(0, t0));
+        assert!(t.add("New", None, None));
+        assert!(t.undo_until().is_none());
+
+        assert!(t.remove_undoable(0, t0));
+        assert!(t.update(0, "Edited", None, None));
+        assert!(t.undo_until().is_none());
+
+        assert!(t.remove_undoable(0, t0));
+        t.clear_undo();
+        assert!(t.undo_until().is_none());
+
+        t.add("Stay", None, None);
+        t.remove(0);
+        assert!(t.undo_until().is_none(), "plain remove from Calendar offers no undo");
     }
 }

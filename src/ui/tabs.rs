@@ -140,6 +140,7 @@ impl App {
         if !self.tab_enabled(self.view)
             && let Some((_, first)) = self.visible_tabs().first().copied()
         {
+            self.end_clip_search();
             self.view = first;
         }
     }
@@ -150,6 +151,10 @@ impl App {
             return;
         }
         self.stop_editing();
+        if self.view == View::Todo {
+            self.todo.clear_undo();
+        }
+        self.end_clip_search();
         self.view = view;
         if view == View::Calendar {
             self.cal = calendar::Calendar::new(today_day());
