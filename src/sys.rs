@@ -739,16 +739,23 @@ mod linux {
             }
         };
 
-        if let Ok(conn) = zbus::blocking::Connection::system()
-            && let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(&conn)
-            && zbus::names::BusName::try_from("org.freedesktop.UPower").ok().and_then(|n| dbus.name_has_owner(n).ok()).unwrap_or(false)
+        if let Ok(conn) = crate::dbus::system()
+            && crate::dbus::name_has_owner(&conn, "org.freedesktop.UPower")
             && let Ok(rule) = zbus::MatchRule::try_from("type='signal',sender='org.freedesktop.UPower',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'")
-            && dbus.add_match_rule(rule).is_ok()
         {
-            for item in zbus::blocking::MessageIterator::from(&conn) {
-                let Ok(msg) = item else { break };
-                if msg.header().message_type() == zbus::message::Type::Signal {
+            // Open the stream before AddMatch so a signal arriving right after subscribing is kept.
+            let mut stream = crate::dbus::stream(&conn);
+            let mut drain = crate::dbus::Drain::new(&mut stream);
+            if crate::dbus::add_match_rule(&conn, rule, &mut drain).is_ok() {
+                if drain.take_signal() {
                     check();
+                }
+                if !drain.ended {
+                    while let Some(Ok(msg)) = crate::dbus::next_message(&mut stream) {
+                        if msg.header().message_type() == zbus::message::Type::Signal {
+                            check();
+                        }
+                    }
                 }
             }
         }
@@ -877,57 +884,45 @@ mod linux {
         None
     }
 
-    fn read_nm_state(conn: &zbus::blocking::Connection) -> Option<NetState> {
+    fn read_nm_state(conn: &zbus::Connection, mut drain: Option<&mut crate::dbus::Drain<'_>>) -> Option<NetState> {
         use std::collections::HashMap;
-        use zbus::zvariant::{OwnedValue, Value};
+        use zbus::{OwnedVariant, Variant};
 
-        let msg = conn
-            .call_method(
-                Some("org.freedesktop.NetworkManager"),
-                "/org/freedesktop/NetworkManager",
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &("org.freedesktop.NetworkManager", "State"),
-            )
-            .ok()?;
-        let state_val: OwnedValue = msg.body().deserialize().ok()?;
+        macro_rules! nm_call {
+            ($path:expr, $member:expr, $body:expr) => {
+                match drain.as_deref_mut() {
+                    Some(drain) => {
+                        crate::dbus::call_method_draining!(conn, drain, Some("org.freedesktop.NetworkManager"), $path, Some("org.freedesktop.DBus.Properties"), $member, $body,)
+                            .ok()
+                    }
+                    None => crate::dbus::call_method!(conn, Some("org.freedesktop.NetworkManager"), $path, Some("org.freedesktop.DBus.Properties"), $member, $body).ok(),
+                }
+            };
+        }
+
+        let msg = nm_call!("/org/freedesktop/NetworkManager", "Get", &("org.freedesktop.NetworkManager", "State"))?;
+        let state_val: OwnedVariant = msg.body().deserialize().ok()?;
         let state = u32::try_from(&*state_val).ok()?;
         if state < 60 {
             return Some(NetState { connected: false, name: String::new(), wifi: false });
         }
-        let msg = conn
-            .call_method(
-                Some("org.freedesktop.NetworkManager"),
-                "/org/freedesktop/NetworkManager",
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &("org.freedesktop.NetworkManager", "PrimaryConnection"),
-            )
-            .ok()?;
-        let pc_val: OwnedValue = msg.body().deserialize().ok()?;
+        let msg = nm_call!("/org/freedesktop/NetworkManager", "Get", &("org.freedesktop.NetworkManager", "PrimaryConnection"))?;
+        let pc_val: OwnedVariant = msg.body().deserialize().ok()?;
         let primary_path = match &*pc_val {
-            Value::ObjectPath(p) => p.as_str().to_string(),
+            Variant::ObjectPath(p) => p.as_str().to_string(),
             _ => return None,
         };
         if primary_path.is_empty() || primary_path == "/" {
             return Some(NetState { connected: false, name: String::new(), wifi: false });
         }
-        let msg = conn
-            .call_method(
-                Some("org.freedesktop.NetworkManager"),
-                primary_path.as_str(),
-                Some("org.freedesktop.DBus.Properties"),
-                "GetAll",
-                &("org.freedesktop.NetworkManager.Connection.Active"),
-            )
-            .ok()?;
-        let props: HashMap<String, OwnedValue> = msg.body().deserialize().ok()?;
+        let msg = nm_call!(primary_path.as_str(), "GetAll", &"org.freedesktop.NetworkManager.Connection.Active")?;
+        let props: HashMap<String, OwnedVariant> = msg.body().deserialize().ok()?;
         let name = match props.get("Id").map(|v| &**v) {
-            Some(Value::Str(s)) => s.to_string(),
+            Some(Variant::Str(s)) => s.to_string(),
             _ => String::new(),
         };
         let ty = match props.get("Type").map(|v| &**v) {
-            Some(Value::Str(s)) => s.to_string(),
+            Some(Variant::Str(s)) => s.to_string(),
             _ => String::new(),
         };
         Some(NetState { connected: true, name, wifi: is_nm_wifi(&ty) })
@@ -962,21 +957,23 @@ mod linux {
     pub(super) fn network(proxy: Proxy) {
         let mut last = read_proc_net_state();
 
-        if let Ok(conn) = zbus::blocking::Connection::system()
-            && let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(&conn)
-            && zbus::names::BusName::try_from("org.freedesktop.NetworkManager").ok().and_then(|n| dbus.name_has_owner(n).ok()).unwrap_or(false)
+        if let Ok(conn) = crate::dbus::system()
+            && crate::dbus::name_has_owner(&conn, "org.freedesktop.NetworkManager")
         {
-            if let Some(nm_initial) = read_nm_state(&conn) {
+            if let Some(nm_initial) = read_nm_state(&conn, None) {
                 last = nm_initial;
             }
             let rules = [
                 "type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
                 "type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager',interface='org.freedesktop.NetworkManager',member='StateChanged'",
             ];
+            // Open the stream before AddMatch so signals arriving between subscribing and listening are kept.
+            let mut stream = crate::dbus::stream(&conn);
+            let mut drain = crate::dbus::Drain::new(&mut stream);
             let mut subscribed = true;
             for r in rules {
                 if let Ok(rule) = zbus::MatchRule::try_from(r) {
-                    if dbus.add_match_rule(rule).is_err() {
+                    if crate::dbus::add_match_rule(&conn, rule, &mut drain).is_err() {
                         subscribed = false;
                         break;
                     }
@@ -986,10 +983,18 @@ mod linux {
                 }
             }
             if subscribed {
-                for item in zbus::blocking::MessageIterator::from(&conn) {
-                    let Ok(msg) = item else { break };
-                    if msg.header().message_type() == zbus::message::Type::Signal
-                        && let Some(now) = read_nm_state(&conn)
+                loop {
+                    if drain.ended {
+                        break;
+                    }
+                    if !drain.take_signal() {
+                        let Some(Ok(msg)) = crate::dbus::next_message(drain.stream()) else { break };
+                        if msg.header().message_type() != zbus::message::Type::Signal {
+                            continue;
+                        }
+                    }
+                    // Drain the stream during NM queries so a full queue cannot stall the socket reader.
+                    if let Some(now) = read_nm_state(&conn, Some(&mut drain))
                         && net_state_changed(&last, &now)
                     {
                         send(&proxy, Notice::Network { connected: now.connected, name: now.name.clone(), wifi: now.wifi });
