@@ -166,35 +166,54 @@ struct MarqueeMeasure {
     width: f32,
 }
 
-/// Clock and cached width for one independently scrolling song name, so `next_wake` never re-measures it.
+/// Clock and cached widths for one independently scrolling song name, so `next_wake` never re-measures it.
 pub(crate) struct MarqueeState {
-    start: Instant,
+    /// Start of the current rest-then-scroll cycle, or `None` while the name sits at rest.
+    start: Option<Instant>,
     due: Option<Instant>,
     measure: std::cell::RefCell<Option<MarqueeMeasure>>,
+    /// Separate slot for the settled-room measurement so gliding frames never evict it.
+    settled_measure: std::cell::RefCell<Option<MarqueeMeasure>>,
 }
 
 impl Default for MarqueeState {
     fn default() -> Self {
-        Self { start: Instant::now(), due: None, measure: std::cell::RefCell::new(None) }
+        Self { start: None, due: None, measure: std::cell::RefCell::new(None), settled_measure: std::cell::RefCell::new(None) }
     }
 }
 
 impl MarqueeState {
-    /// Start again from the 2 s rest.
-    pub(crate) fn reset(&mut self, now: Instant) {
-        self.start = now;
+    /// Park the clock back at rest, so the next overflow begins with the full 2 s rest.
+    pub(crate) fn reset(&mut self) {
+        self.start = None;
         self.due = None;
     }
 
-    pub(crate) fn elapsed(&self) -> Duration {
-        self.start.elapsed()
+    pub(crate) fn elapsed_at(&self, now: Instant) -> Duration {
+        self.start.map_or(Duration::ZERO, |start| now.saturating_duration_since(start))
     }
 
-    /// Cached width for text drawn at a fixed size `px` (the closed notch).
-    pub(crate) fn width_fixed(&self, font: &Font, text: &str, px: f32, scale: f32) -> f32 {
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.elapsed_at(Instant::now())
+    }
+
+    /// Elapsed time to draw with: stays at 0 while the name fits its settled room.
+    pub(crate) fn display_elapsed(&self, text_w: f32, settled_room: f32) -> Duration {
+        if needs_marquee(text_w, settled_room) { self.elapsed() } else { Duration::ZERO }
+    }
+
+    /// Park the clock if the name now fits the settled room, without starting it early.
+    pub(crate) fn sync_fit(&mut self, text_w: f32, room: f32) {
+        if !needs_marquee(text_w, room) {
+            self.start = None;
+            self.due = None;
+        }
+    }
+
+    fn width_fixed_in(slot: &std::cell::RefCell<Option<MarqueeMeasure>>, font: &Font, text: &str, px: f32, scale: f32) -> f32 {
         let fonts = (0, font.file_hash());
         let (px_bits, scale_bits) = (px.to_bits(), scale.to_bits());
-        if let Some(m) = self.measure.borrow().as_ref()
+        if let Some(m) = slot.borrow().as_ref()
             && m.text == text
             && m.fonts == fonts
             && m.base_px == px_bits
@@ -205,16 +224,34 @@ impl MarqueeState {
             return m.width;
         }
         let width = text_width(font, text, px);
-        *self.measure.borrow_mut() =
+        *slot.borrow_mut() =
             Some(MarqueeMeasure { text: text.to_string(), fonts, base_px: px_bits, least_px: px_bits, max_w: 0, scale: scale_bits, used_display: false, px, width });
         width
     }
 
-    /// Cached font choice, fitted size and width for the player's title (after `px_to_fit`).
-    pub(crate) fn measure_player(&self, display: Option<&Font>, heading: &Font, text: &str, base_px: f32, least_px: f32, max_w: f32, scale: f32) -> (bool, f32, f32) {
+    /// Cached width for text drawn at a fixed size `px` (the closed notch).
+    pub(crate) fn width_fixed(&self, font: &Font, text: &str, px: f32, scale: f32) -> f32 {
+        Self::width_fixed_in(&self.measure, font, text, px, scale)
+    }
+
+    /// Cached width for the settled-room check at a fixed size `px`.
+    pub(crate) fn settled_width_fixed(&self, font: &Font, text: &str, px: f32, scale: f32) -> f32 {
+        Self::width_fixed_in(&self.settled_measure, font, text, px, scale)
+    }
+
+    fn measure_player_in(
+        slot: &std::cell::RefCell<Option<MarqueeMeasure>>,
+        display: Option<&Font>,
+        heading: &Font,
+        text: &str,
+        base_px: f32,
+        least_px: f32,
+        max_w: f32,
+        scale: f32,
+    ) -> (bool, f32, f32) {
         let fonts = (display.map_or(0, Font::file_hash), heading.file_hash());
         let (base_bits, least_bits, max_bits, scale_bits) = (base_px.to_bits(), least_px.to_bits(), max_w.to_bits(), scale.to_bits());
-        if let Some(m) = self.measure.borrow().as_ref()
+        if let Some(m) = slot.borrow().as_ref()
             && m.text == text
             && m.fonts == fonts
             && m.base_px == base_bits
@@ -229,17 +266,30 @@ impl MarqueeState {
         let face = if used_display { display.unwrap_or(heading) } else { heading };
         let px = px_to_fit(face, clipped, base_px, least_px, max_w);
         let width = text_width(face, clipped, px);
-        *self.measure.borrow_mut() =
+        *slot.borrow_mut() =
             Some(MarqueeMeasure { text: text.to_string(), fonts, base_px: base_bits, least_px: least_bits, max_w: max_bits, scale: scale_bits, used_display, px, width });
         (used_display, px, width)
     }
 
+    /// Cached font choice, fitted size and width for the player's title (after `px_to_fit`).
+    pub(crate) fn measure_player(&self, display: Option<&Font>, heading: &Font, text: &str, base_px: f32, least_px: f32, max_w: f32, scale: f32) -> (bool, f32, f32) {
+        Self::measure_player_in(&self.measure, display, heading, text, base_px, least_px, max_w, scale)
+    }
+
+    /// Cached font choice, fitted size and width for the player's title at the settled view geometry.
+    pub(crate) fn measure_player_settled(&self, display: Option<&Font>, heading: &Font, text: &str, base_px: f32, least_px: f32, max_w: f32, scale: f32) -> (bool, f32, f32) {
+        Self::measure_player_in(&self.settled_measure, display, heading, text, base_px, least_px, max_w, scale)
+    }
+
     /// Next wake-up time and whether a frame is due right now; `None` when the text fits.
     pub(crate) fn next_tick(&mut self, now: Instant, text_w: f32, room: f32, scale: f32) -> Option<(Instant, bool)> {
-        let Some(wait) = marquee_next_wait(now.saturating_duration_since(self.start), text_w, room, scale) else {
+        if !needs_marquee(text_w, room) {
+            self.start = None;
             self.due = None;
             return None;
-        };
+        }
+        let start = *self.start.get_or_insert(now);
+        let wait = marquee_next_wait(now.saturating_duration_since(start), text_w, room, scale)?;
         let target = now + wait;
         match self.due {
             Some(due) if now >= due => {
@@ -330,7 +380,7 @@ fn draw_marquee_at(pm: &mut Pixmap, font: &Font, text: &str, x: f32, bold_px: i3
     };
     let margin = px.ceil() as i32;
     let span = text_w.ceil() as i32;
-    let copies = if overflows { 2 } else { 1 };
+    let copies = if overflows && offset_px > 0 { 2 } else { 1 };
     for copy in 0..copies {
         // Whole-pixel shift of the whole text keeps letter spacing locked with no wobble.
         let copy_x = clip_x0 + bold_px - offset_px + copy * period_px;
@@ -853,5 +903,91 @@ mod tests {
             }
         }
         assert!(pm.pixels().iter().any(|p| p.alpha() > 0 && p.alpha() < 255), "faded pixels use alpha");
+    }
+
+    #[test]
+    fn marquee_state_stays_at_rest_while_it_fits_rests_first_then_keeps_its_place() {
+        let mut state = MarqueeState::default();
+        let t0 = Instant::now();
+
+        // Fits for a long time: clock stays at 0 and no wake is requested.
+        for secs in [0, 5, 60, 3600] {
+            let now = t0 + Duration::from_secs(secs);
+            assert_eq!(state.next_tick(now, 180.0, 246.0, 1.0), None);
+            assert_eq!(state.elapsed_at(now), Duration::ZERO);
+        }
+
+        // Settled room shrinks below the text width: starts a full 2 s rest from that moment.
+        let t1 = t0 + Duration::from_secs(3600);
+        let (due, redraw) = state.next_tick(t1, 180.0, 160.0, 1.0).expect("must wake");
+        assert!(!redraw);
+        assert_eq!(due, t1 + Duration::from_secs(2));
+        assert_eq!(marquee_offset(state.elapsed_at(t1 + Duration::from_millis(1999)), 180.0, 160.0, 1.0), 0);
+        assert_eq!(marquee_fades(state.elapsed_at(t1), 180.0, 160.0, 1.0), (0.0, 1.0));
+
+        // Moves once the 2 s rest is over.
+        let t_move = t1 + Duration::from_secs(2);
+        let (_, redraw) = state.next_tick(t_move, 180.0, 160.0, 1.0).expect("must wake");
+        assert!(redraw);
+        let t_mid = t1 + Duration::from_secs(3);
+        let before = marquee_offset(state.elapsed_at(t_mid), 180.0, 160.0, 1.0);
+        assert_eq!(before, 30);
+
+        // Settled room changes while the text is too wide for both: keeps scrolling with no jump.
+        let _ = state.next_tick(t_mid, 180.0, 120.0, 1.0).expect("must keep waking");
+        assert_eq!(marquee_offset(state.elapsed_at(t_mid), 180.0, 120.0, 1.0), before);
+
+        // Fits again: parks at rest with no wake, and rests 2 s again if it later shrinks.
+        let t_fit = t1 + Duration::from_secs(4);
+        assert_eq!(state.next_tick(t_fit, 180.0, 246.0, 1.0), None);
+        assert_eq!(state.elapsed_at(t_fit + Duration::from_secs(10)), Duration::ZERO);
+        let t_again = t_fit + Duration::from_secs(10);
+        let (due_again, redraw_again) = state.next_tick(t_again, 180.0, 160.0, 1.0).expect("must wake");
+        assert!(!redraw_again);
+        assert_eq!(due_again, t_again + Duration::from_secs(2));
+    }
+
+    #[test]
+    fn marquee_at_rest_draws_at_offset_zero_with_soft_right_end_and_one_copy() {
+        let font = load_font().expect("a system font");
+        let text = "ABCDEFGHIJKLMN";
+        let px = 14.0;
+        let text_w = text_width(&font, text, px);
+        let max_w = (text_w * 0.5).floor();
+        let mut resting = Pixmap::new(160, 40).unwrap();
+        let mut full = Pixmap::new(160, 40).unwrap();
+        draw_marquee(&mut resting, &font, text, 10.0, 24.0, px, [255, 255, 255, 255], max_w, 1.0, Duration::ZERO, text_w);
+        draw_text(&mut full, &font, text, 10.0, 24.0, px, [255, 255, 255, 255], 150.0);
+        let w = resting.width() as usize;
+        // Left side matches the static text at its rest position (no offset, no left fade).
+        let crisp_end = (10.0 + max_w - MARQUEE_FADE).floor() as usize;
+        for y in 0..40 {
+            for x in 10..crisp_end {
+                assert_eq!(resting.pixels()[y * w + x], full.pixels()[y * w + x], "left shifted at ({x},{y})");
+            }
+        }
+        // Right end fades softly and nothing spills past `x + max_w`.
+        let fade_start = crisp_end;
+        let fade_end = (10.0 + max_w).floor() as usize;
+        let pixels = resting.pixels();
+        assert!((0..40).flat_map(|y| (fade_start..fade_end).map(move |x| pixels[y * w + x].alpha())).any(|a| a > 0 && a < 255), "right edge must fade softly");
+        for y in 0..40 {
+            for x in fade_end..w {
+                assert_eq!(pixels[y * w + x].alpha(), 0, "drew past room at ({x},{y})");
+            }
+        }
+        assert_eq!(marquee_offset(Duration::ZERO, text_w, max_w, 1.0), 0);
+        assert_eq!(marquee_fades(Duration::ZERO, text_w, max_w, 1.0), (0.0, 1.0));
+    }
+
+    #[test]
+    fn marquee_caches_settled_and_gliding_measurements_separately() {
+        let font = load_font().expect("a system font");
+        let state = MarqueeState::default();
+        let settled = state.settled_width_fixed(&font, "Hello World", 12.5, 1.0);
+        let gliding = state.width_fixed(&font, "Hello World", 18.75, 1.5);
+        assert!(gliding > settled);
+        assert_eq!(state.settled_measure.borrow().as_ref().map(|m| m.width), Some(settled));
+        assert_eq!(state.measure.borrow().as_ref().map(|m| m.width), Some(gliding));
     }
 }

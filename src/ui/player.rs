@@ -485,17 +485,39 @@ impl App {
             && !self.media.title.is_empty()
     }
 
+    /// Park the Music view's marquee clock if the name fits the view's settled geometry.
+    pub(crate) fn sync_player_marquee(&mut self) {
+        if self.spring.progress < 1.0 || !matches!(self.view, View::Player | View::Lyrics) || !self.media.has_session || self.media.title.is_empty() {
+            return;
+        }
+        let s = self.ui_scale() as f32;
+        let goal = player_geo(self.view_target() as f32);
+        let settled_max_w = (goal.right - goal.text_x) * s;
+        let Some(settled_text_w) = self
+            .bold
+            .as_ref()
+            .or(self.font.as_ref())
+            .map(|heading| self.play.title_scroll.measure_player_settled(self.display.as_ref(), heading, &self.media.title, goal.title.1 * s, 18.0 * s, settled_max_w, s).2)
+        else {
+            return;
+        };
+        self.play.title_scroll.sync_fit(settled_text_w, settled_max_w);
+    }
+
     /// Ask for a redraw when the Music view's scrolling song name reaches its next pixel step.
     pub(crate) fn player_marquee_tick(&mut self, now: Instant) -> Option<Instant> {
         if !self.player_marquee_running() {
             return None;
         }
-        let heading = self.heading_font()?;
         let s = self.ui_scale() as f32;
-        let geo = self.geo();
-        let max_w = (geo.right - geo.text_x) * s;
-        let (_, _, text_w) = self.play.title_scroll.measure_player(self.display.as_ref(), heading, &self.media.title, geo.title.1 * s, 18.0 * s, max_w, s);
-        let (due, redraw) = self.play.title_scroll.next_tick(now, text_w, max_w, s)?;
+        let goal = player_geo(self.view_target() as f32);
+        let settled_max_w = (goal.right - goal.text_x) * s;
+        let settled_text_w = self
+            .bold
+            .as_ref()
+            .or(self.font.as_ref())
+            .map(|heading| self.play.title_scroll.measure_player_settled(self.display.as_ref(), heading, &self.media.title, goal.title.1 * s, 18.0 * s, settled_max_w, s).2)?;
+        let (due, redraw) = self.play.title_scroll.next_tick(now, settled_text_w, settled_max_w, s)?;
         if redraw {
             self.request_redraw();
         }
@@ -559,10 +581,22 @@ impl App {
             let time_w = if timed { text_width(heading, &at, px) + of_w + 14.0 * s } else { 0.0 };
             self.fade_in_track(pm, s, |pm| {
                 if has_song {
-                    let (used_display, px, text_w) = self.play.title_scroll.measure_player(self.display.as_ref(), heading, title, geo.title.1 * s, 18.0 * s, max_w, s);
+                    let target = self.view_target();
+                    let settled = (self.spring.view_t - target).abs() <= f64::EPSILON;
+                    let (used_display, px, text_w, settled_text_w, settled_max_w) = if settled {
+                        let (used_display, px, text_w) = self.play.title_scroll.measure_player_settled(self.display.as_ref(), heading, title, geo.title.1 * s, 18.0 * s, max_w, s);
+                        (used_display, px, text_w, text_w, max_w)
+                    } else {
+                        let (used_display, px, text_w) = self.play.title_scroll.measure_player(self.display.as_ref(), heading, title, geo.title.1 * s, 18.0 * s, max_w, s);
+                        let goal = player_geo(target as f32);
+                        let gm = (goal.right - goal.text_x) * s;
+                        let (_, _, gtw) = self.play.title_scroll.measure_player_settled(self.display.as_ref(), heading, title, goal.title.1 * s, 18.0 * s, gm, s);
+                        (used_display, px, text_w, gtw, gm)
+                    };
                     let face = if used_display { self.display.as_ref().unwrap_or(heading) } else { heading };
                     if self.settings.motion != settings::Motion::Reduced && text_w > max_w {
-                        draw_marquee_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w, s, self.play.title_scroll.elapsed(), text_w);
+                        let elapsed = self.play.title_scroll.display_elapsed(settled_text_w, settled_max_w);
+                        draw_marquee_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w, s, elapsed, text_w);
                     } else {
                         draw_title(pm, face, title, geo.text_x * s, geo.title.0 * s, px, white, max_w);
                     }

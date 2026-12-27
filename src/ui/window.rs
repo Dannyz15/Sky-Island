@@ -262,7 +262,19 @@ impl App {
         if self.notices.until.is_some() { 1.0 } else { 0.0 }
     }
 
-    fn view_target(&self) -> f64 {
+    /// Pointer position in logical coordinates that stay put while the window grows or moves.
+    /// Uses window screen origin when available (Windows/X11), else notch-centre-relative (Wayland).
+    pub(crate) fn pointer_anchor(&self) -> (f64, f64) {
+        let s = self.ui_scale().max(0.01);
+        if let Some(pos) = self.window.as_ref().and_then(|w| w.outer_position().ok()) {
+            return ((pos.x as f64 + self.pointer.cursor.0) / s, (pos.y as f64 + self.pointer.cursor.1) / s);
+        }
+        let full_w = self.notch_pixel_size().map_or(0.0, |(w, _)| w as f64);
+        let notch_w = full_w - 2.0 * EAR * s;
+        ((self.pointer.cursor.0 - notch_w / 2.0) / s, self.pointer.cursor.1 / s)
+    }
+
+    pub(crate) fn view_target(&self) -> f64 {
         if self.view == View::Lyrics { 1.0 } else { 0.0 }
     }
 
@@ -413,14 +425,15 @@ impl App {
         let target = self.target();
         let opening = target > 0.5;
         if opening && !self.play.was_opening {
-            self.play.title_scroll.reset(Instant::now());
+            self.play.title_scroll.reset();
         } else if !opening && self.play.was_opening {
-            self.music.title_scroll.reset(Instant::now());
+            self.music.title_scroll.reset();
         }
         self.play.was_opening = opening;
         // Every look moves like the notch apps on a Mac: a soft, unhurried spring.
         let omega = if target > 0.5 { 15.0 } else { 18.0 };
         spring(&mut self.spring.progress, &mut self.spring.progress_v, target, dt, omega * speed, 1.0);
+        self.pointer.wheel_guard.update(self.spring.progress, opening);
         // The grow under the mouse before it opens, and going back as it opens, without a wobble either.
         let peek_goal = self.peek_target();
         spring(&mut self.spring.peek_t, &mut self.spring.peek_v, peek_goal, dt, 26.0 * speed, 1.0);
@@ -490,6 +503,7 @@ impl App {
         let vt = self.view_target();
         let (omega, zeta) = if vt > 0.5 { tune(24.0, 0.85) } else { tune(28.0, 1.0) };
         spring(&mut self.spring.view_t, &mut self.spring.view_v, vt, dt, omega, zeta);
+        self.sync_player_marquee();
 
         // The notch grows taller when what is in the open view needs more room (many drives in the Stats view).
         let grow = self.stats_extra();
@@ -515,10 +529,11 @@ impl App {
         if self.music.k <= 1e-4 {
             (self.music.cl, self.music.clv) = (goal_l as f64, 0.0);
             (self.music.cr, self.music.crv) = (goal_r as f64, 0.0);
-            self.music.title_scroll.reset(Instant::now());
+            self.music.title_scroll.reset();
         } else {
             spring(&mut self.music.cl, &mut self.music.clv, goal_l as f64, dt, omega, zeta);
             spring(&mut self.music.cr, &mut self.music.crv, goal_r as f64, dt, omega, zeta);
+            self.sync_closed_marquee();
         }
         let music_goal = self.music_target();
         spring(&mut self.music.k, &mut self.music.v, music_goal, dt, omega, zeta);

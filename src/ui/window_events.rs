@@ -6,8 +6,12 @@ impl App {
     /// The mouse came onto the notch.
     pub(super) fn on_cursor_entered(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
+        let was_inside = self.pointer.inside;
         self.pointer.inside = true;
         self.pointer.leave_at = None;
+        if !was_inside {
+            self.pointer.wheel_guard.unlock();
+        }
         // With "Open the notch" on Click, resting on it does nothing, except to bring an auto-hidden
         // island back into view.
         let waits_for_click = self.settings.open_on_click && self.spring.tuck_t < 0.1;
@@ -36,6 +40,7 @@ impl App {
         let gap = crate::glass::gap(self.settings.look) * self.ui_scale();
         let position = PhysicalPosition::new(position.x - ear, position.y - gap);
         self.pointer.cursor = (position.x, position.y);
+        self.pointer.wheel_guard.moved(self.pointer_anchor());
         if self.play.scrub.is_some() {
             let s = self.ui_scale();
             self.play.scrub = Some(self.scrub_at((position.x / s) as f32));
@@ -66,6 +71,9 @@ impl App {
             self.last_tick = Instant::now();
             self.request_redraw();
         } else {
+            if self.spring.progress >= 0.9 {
+                self.pointer.wheel_guard.unlock();
+            }
             self.pointer.down = true;
             self.strike();
             self.click();
