@@ -75,6 +75,22 @@ impl App {
             self.play_alarm();
             self.request_redraw();
         }
+        if let Some(phase) = self.focus.tick(now) {
+            if self.timer_entry.field.is_some() {
+                self.end_timer_edit(true);
+            }
+            self.notices.alert_msg = match phase {
+                focus::Phase::Break => FOCUS_BREAK,
+                focus::Phase::Work => FOCUS_WORK,
+            }
+            .into();
+            self.notices.alert_until = Some(now + ALERT);
+            self.notices.next_chime = None;
+            self.view = View::Timer;
+            self.last_tick = now;
+            self.play_alarm();
+            self.request_redraw();
+        }
         if let Some(text) = self.todo.take_due(todo::unix_now()) {
             let short: String = text.chars().take(40).collect();
             self.notices.alert_msg = format!("Reminder: {short}");
@@ -82,6 +98,7 @@ impl App {
             self.view = View::Todo;
             self.last_tick = now;
             self.play_slot(sound::Slot::Todo);
+            self.request_redraw();
         }
         // Copied items are forgotten after the time the user chose.
         if let Some(keep) = self.settings.clip_keep.duration()
@@ -114,6 +131,7 @@ impl App {
             }
             self.notices.alert_until = None;
             self.last_tick = now;
+            self.request_redraw();
         }
         if self.notices.until.is_some_and(|t| now >= t) {
             self.notices.until = None;
@@ -123,11 +141,17 @@ impl App {
             self.clip.flash = None;
             self.request_redraw();
         }
+        if self.todo.expire_undo(now) && self.view == View::Todo && self.spring.progress > 0.0 {
+            self.request_redraw();
+        }
     }
 
     /// A change of view starts its slide, and a change of the tuck goal wakes the animation.
     pub(super) fn sync_view_switch(&mut self, now: Instant) {
         if self.view != self.switch.shown {
+            if self.switch.shown == View::Todo {
+                self.todo.clear_undo();
+            }
             // Moving between Music and its lyrics is the same page; any other change is a transition in
             // which the old view slides out as the new one slides in from the side of its tab.
             let tab = |v: View| self.visible_tabs().iter().position(|(_, t)| *t == if v == View::Lyrics { View::Player } else { v });
@@ -162,8 +186,12 @@ impl App {
         // Periodic refresh for the progress bar / countdown. Only redraw when due, since a redraw
         // itself triggers another about_to_wait.
         let expanded = self.spring.progress >= 1.0;
-        if (expanded && (self.media.playing || self.edit.on || self.timer_entry.field.is_some() || matches!(self.view, View::Water | View::Todo))) || self.timer.running() {
-            let tick = if expanded && self.view == View::Timer && self.timer.running() { RING_TICK } else { PROGRESS_TICK };
+        let ring_running = self.view == View::Timer && if self.showing_focus() { self.focus.running() } else { self.timer.running() };
+        let undo_running = self.view == View::Todo && !self.edit.on && self.notices.alert_until.is_none() && self.todo.undo_until().is_some();
+        if (expanded && (self.media.playing || self.edit.on || self.timer_entry.field.is_some() || self.clip.searching || matches!(self.view, View::Water | View::Todo)))
+            || self.countdown_running()
+        {
+            let tick = if expanded && (ring_running || undo_running) { RING_TICK } else { PROGRESS_TICK };
             let due = self.last_ui_tick + tick;
             if now >= due {
                 self.last_ui_tick = now;
@@ -207,6 +235,9 @@ impl App {
         if let Some(d) = self.timer.deadline() {
             at(d);
         }
+        if let Some(d) = self.focus.deadline() {
+            at(d);
+        }
         if let Some(d) = self.water.deadline().filter(|_| self.settings.water) {
             at(d);
         }
@@ -229,6 +260,9 @@ impl App {
             at(t);
         }
         if let Some((_, t)) = self.clip.flash {
+            at(t);
+        }
+        if let Some(t) = self.todo.undo_until() {
             at(t);
         }
         if let Some(t) = self.settings.clip_keep.duration().and_then(|keep| self.clip.history.next_expiry(keep)) {

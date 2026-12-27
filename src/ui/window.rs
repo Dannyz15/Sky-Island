@@ -201,7 +201,11 @@ impl App {
     }
 
     pub(crate) fn target(&self) -> f64 {
-        if self.pointer.hovered || self.shelf_ui.drag_hover || self.edit.on || self.timer_entry.field.is_some() || self.notices.alert_until.is_some() { 1.0 } else { 0.0 }
+        if self.pointer.hovered || self.shelf_ui.drag_hover || self.edit.on || self.timer_entry.field.is_some() || self.clip.searching || self.notices.alert_until.is_some() {
+            1.0
+        } else {
+            0.0
+        }
     }
 
     /// With "Auto-hide notch" on, the notch slides away whenever there is nothing to show or touch.
@@ -211,6 +215,7 @@ impl App {
             || self.shelf_ui.drag_hover
             || self.edit.on
             || self.timer_entry.field.is_some()
+            || self.clip.searching
             || self.notices.alert_until.is_some()
             || self.notices.until.is_some()
             || self.previewing()
@@ -299,6 +304,9 @@ impl App {
             return;
         }
         let open = self.pointer.hovered || self.spring.progress > 0.5;
+        if open {
+            self.end_clip_search();
+        }
         self.pointer.hovered = !open;
         self.pointer.enter_at = None;
         self.pointer.leave_at = None;
@@ -844,6 +852,10 @@ impl App {
         if hide != self.vis.hidden {
             self.vis.hidden = hide;
             if hide {
+                if self.clip.searching {
+                    self.edit.prev_foreground = None;
+                    self.end_clip_search();
+                }
                 // A hidden window gets no cursor events, so don't leave it looking hovered.
                 self.pointer.hovered = false;
                 self.pointer.enter_at = None;

@@ -211,7 +211,9 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Focused(false) if self.shelf_ui.selecting => self.on_shelf_focus_lost(),
             WindowEvent::KeyboardInput { event, .. } if self.view == View::Shelf && event.state == ElementState::Pressed => self.on_shelf_key(event),
             WindowEvent::MouseWheel { delta, .. } if self.spring.progress >= 0.9 && self.over_volume() => self.wheel_volume(delta),
-            WindowEvent::MouseWheel { delta, .. } if self.spring.progress >= 0.9 && !self.edit.on && self.timer_entry.field.is_none() && self.wheel_changes_tab() => {
+            WindowEvent::MouseWheel { delta, .. }
+                if self.spring.progress >= 0.9 && !self.edit.on && self.timer_entry.field.is_none() && !self.clip.searching && self.wheel_changes_tab() =>
+            {
                 self.wheel_tabs(delta)
             }
             WindowEvent::MouseWheel { delta, .. } if self.view == View::Timer && !self.edit.on && self.spring.progress >= 0.9 => self.wheel_timer(delta),
@@ -220,6 +222,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::MouseWheel { delta, .. } if matches!(self.view, View::Shelf | View::Todo | View::Clipboard) && self.spring.progress >= 0.9 => self.wheel_list(delta),
             WindowEvent::KeyboardInput { event, .. } if self.timer_entry.field.is_some() && event.state == ElementState::Pressed => self.on_timer_key(event),
             WindowEvent::KeyboardInput { event, .. } if self.edit.on && event.state == ElementState::Pressed => self.on_edit_key(event),
+            WindowEvent::KeyboardInput { event, .. } if self.clip.searching && event.state == ElementState::Pressed => self.on_clip_search_key(event),
             WindowEvent::Focused(false) if self.timer_entry.field.is_some() => {
                 // The user clicked into another app: keep what was typed and don't steal focus back.
                 self.edit.prev_foreground = None;
@@ -229,6 +232,11 @@ impl ApplicationHandler<UserEvent> for App {
                 // The user clicked into another app: stop typing without stealing focus back.
                 self.edit.prev_foreground = None;
                 self.stop_editing();
+            }
+            WindowEvent::Focused(false) if self.clip.searching => {
+                // The user clicked into another app: close search without stealing focus back.
+                self.edit.prev_foreground = None;
+                self.end_clip_search();
             }
             WindowEvent::HoveredFile(_) => {
                 self.shelf_ui.drag_hover = true;
@@ -285,6 +293,10 @@ impl ApplicationHandler<UserEvent> for App {
             self.shelf_ui.selected.clear();
             self.sync_selection_focus();
             self.request_redraw();
+        }
+        // Clipboard search holds the keyboard; close it once the tab is left, history is off, or the notch hides.
+        if self.clip.searching && (self.view != View::Clipboard || !self.settings.clipboard || self.vis.hidden) {
+            self.end_clip_search();
         }
 
         if self.mirrors.wanted {
@@ -379,7 +391,7 @@ impl App {
             wayland::Event::MouseWheel { delta } => {
                 if self.spring.progress >= 0.9 && self.over_volume() {
                     self.wheel_volume(delta);
-                } else if self.spring.progress >= 0.9 && !self.edit.on && self.timer_entry.field.is_none() && self.wheel_changes_tab() {
+                } else if self.spring.progress >= 0.9 && !self.edit.on && self.timer_entry.field.is_none() && !self.clip.searching && self.wheel_changes_tab() {
                     self.wheel_tabs(delta);
                 } else if self.view == View::Timer && !self.edit.on && self.spring.progress >= 0.9 {
                     self.wheel_timer(delta);
@@ -398,6 +410,8 @@ impl App {
                     self.on_timer_key_parts(&key, text.as_deref());
                 } else if self.edit.on {
                     self.on_edit_key_parts(&key, text.as_deref());
+                } else if self.clip.searching {
+                    self.on_clip_search_key_parts(&key, text.as_deref());
                 }
             }
             wayland::Event::Focused(false) => {
@@ -409,6 +423,9 @@ impl App {
                 } else if self.edit.on {
                     self.edit.prev_foreground = None;
                     self.stop_editing();
+                } else if self.clip.searching {
+                    self.edit.prev_foreground = None;
+                    self.end_clip_search();
                 }
             }
             wayland::Event::Focused(true) => {}

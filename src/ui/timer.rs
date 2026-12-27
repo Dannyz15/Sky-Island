@@ -3,9 +3,31 @@
 use crate::*;
 
 const KEY_TIMER_PLAY: u64 = 0x4000_0000_0000_0002;
+const KEY_FOCUS_PLAY: u64 = 0x464F_4355_5300_0001;
+const KEY_TIMER_MODE: u64 = 0x464F_4355_5300_0002;
 
 // Ring and controls shared by the timer and water views, in logical pixels.
 pub(crate) const RING: (f32, f32, f32) = (104.0, 100.0, 48.0); // center x, center y, radius
+
+// Timer and Focus use their own ring centre, moved straight down from `RING` so the bead star
+// (whose points reach `RING_BEAD * 2.0` = 9.2 px past the ring circle) clears `MODE_SWITCH` above
+// it and stays above the tab bar below. 105.0 is the whole-pixel midpoint between 46.0 and 164.0,
+// leaving 1.8 px on both sides (and 1.1 px below the switch's 1.4 px lit outline).
+const TIMER_RING: (f32, f32, f32) = (RING.0, 105.0, RING.2);
+
+/// The Timer | Focus switch above the ring, in the same spot in both modes.
+const MODE_SWITCH: (f32, f32, f32, f32) = (RING.0 - 56.0, 28.0, 112.0, 18.0);
+const MODE_TIMER: (f32, f32, f32, f32) = (MODE_SWITCH.0, MODE_SWITCH.1, 56.0, MODE_SWITCH.3);
+const MODE_FOCUS: (f32, f32, f32, f32) = (MODE_SWITCH.0 + 56.0, MODE_SWITCH.1, 56.0, MODE_SWITCH.3);
+
+// Focus view right column (centred on TIMER_COLS[1] = 293): work and break rows when ready or
+// paused, and a short popup banner above the round status when a part finishes.
+const FOCUS_ROW_Y: [f32; 2] = [62.0, 96.0];
+const FOCUS_LABEL_X: f32 = 204.0;
+const FOCUS_MINUS_X: f32 = 272.0;
+const FOCUS_VALUE_X: f32 = 322.0;
+const FOCUS_PLUS_X: f32 = 372.0;
+const FOCUS_BANNER: (f32, f32, f32, f32) = (200.0, 32.0, 186.0, 24.0);
 
 pub(crate) const RING_W: f32 = 5.0;
 
@@ -41,6 +63,18 @@ pub(crate) const ALERT: Duration = Duration::from_secs(6);
 
 /// The banner text when the timer ends; the timer view recognises it by this.
 pub(crate) const TIMES_UP: &str = "Time's up!";
+/// The short popup messages when Focus moves to a break or back to work.
+pub(crate) const FOCUS_BREAK: &str = "Time for a break";
+pub(crate) const FOCUS_WORK: &str = "Back to work";
+
+fn in_rect(r: (f32, f32, f32, f32), x: f32, y: f32) -> bool {
+    x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3
+}
+
+/// The row area for Work (0) or Break (1) in Focus setup, used for wheel scrolling.
+fn focus_row_rect(row: usize) -> (f32, f32, f32, f32) {
+    (FOCUS_LABEL_X, FOCUS_ROW_Y[row] - 12.0, FOCUS_PLUS_X + TIMER_BTN_R - FOCUS_LABEL_X, 24.0)
+}
 
 /// The area of one timer number that can be clicked to type a value.
 fn timer_value_rect(i: usize) -> (f32, f32, f32, f32) {
@@ -77,8 +111,66 @@ impl App {
         Duration::from_secs(self.settings.alarm_every as u64)
     }
 
+    /// Whether either the normal timer or Focus is counting down right now.
+    pub(crate) fn countdown_running(&self) -> bool {
+        self.timer.running() || self.focus.running()
+    }
+
+    /// Time left on whichever countdown is running (only one can run at a time).
+    pub(crate) fn countdown_remaining(&self, now: Instant) -> Option<Duration> {
+        if self.timer.running() {
+            Some(self.timer.remaining(now))
+        } else if self.focus.running() {
+            Some(self.focus.remaining(now))
+        } else {
+            None
+        }
+    }
+
+    /// Whether a Focus part-change popup is on screen right now.
+    fn focus_alert(&self) -> bool {
+        self.notices.alert_until.is_some() && matches!(self.notices.alert_msg.as_str(), FOCUS_BREAK | FOCUS_WORK)
+    }
+
+    /// Whether the Timer view is showing Focus right now. A ringing timer alarm always shows Timer
+    /// so its Stop button is reachable, and a Focus popup always shows Focus.
+    pub(crate) fn showing_focus(&self) -> bool {
+        if self.notices.alert_until.is_some() && self.notices.alert_msg == TIMES_UP {
+            return false;
+        }
+        if self.focus_alert() {
+            return true;
+        }
+        self.focus.mode() == focus::Mode::Focus
+    }
+
+    /// Scroll the mouse wheel over the Focus Work or Break row to change it by one minute.
+    pub(crate) fn wheel_focus(&mut self, cx: f32, cy: f32, dir: i32) -> bool {
+        if self.focus.running() {
+            return false;
+        }
+        if in_rect(focus_row_rect(0), cx, cy) {
+            self.focus.adjust_work(dir)
+        } else if in_rect(focus_row_rect(1), cx, cy) {
+            self.focus.adjust_break(dir)
+        } else {
+            false
+        }
+    }
+
     pub(crate) fn draw_timer(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
         if self.font.is_none() {
+            return;
+        }
+        self.timer_mode_switch(pm, s, alpha);
+        if self.showing_focus() {
+            self.focus_ring(pm, s, alpha);
+            if self.focus.running() {
+                self.focus_running(pm, s, alpha);
+            } else {
+                self.focus_setup(pm, s, alpha);
+            }
+            self.focus_controls(pm, s, alpha);
             return;
         }
         self.timer_presets(pm, s, alpha);
@@ -89,6 +181,143 @@ impl App {
             return;
         }
         self.timer_controls(pm, s, alpha);
+    }
+
+    /// The small Timer | Focus switch above the ring, in the same place in both modes.
+    fn timer_mode_switch(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+        let Some(font) = &self.font else { return };
+        let a = (alpha * 255.0) as u8;
+        let focus_on = self.showing_focus();
+        let (x, y, w, h) = (MODE_SWITCH.0 * s, MODE_SWITCH.1 * s, MODE_SWITCH.2 * s, MODE_SWITCH.3 * s);
+        if theme::is_glass() {
+            gfx::glass_piece(pm, x, y, w, h, h / 2.0, alpha * 0.75, None, s);
+        } else {
+            constellation::fill_pill(pm, (x, y, w, h), h / 2.0, [234, 246, 255, (alpha * 22.0) as u8]);
+        }
+
+        let hot_timer = self.hot_t(MODE_TIMER, s);
+        let hot_focus = self.hot_t(MODE_FOCUS, s);
+        let (inactive_rect, inactive_hot) = if focus_on { (MODE_TIMER, hot_timer) } else { (MODE_FOCUS, hot_focus) };
+        if inactive_hot > 0.01 {
+            let (hx, hy, hw, hh) = (inactive_rect.0 * s, inactive_rect.1 * s, inactive_rect.2 * s, inactive_rect.3 * s);
+            if theme::is_glass() {
+                gfx::glass_piece(pm, hx, hy, hw, hh, hh / 2.0, alpha * inactive_hot * 0.7, None, s);
+            } else {
+                fill_rounded(pm, hx, hy, hw, hh, hh / 2.0, [255, 255, 255, (alpha * 16.0 * inactive_hot) as u8]);
+            }
+        }
+
+        let slide = self.glows.follow(KEY_TIMER_MODE, if focus_on { 1.0 } else { 0.0 }, 28.0, 1.0).clamp(0.0, 1.0) as f32;
+        let thumb = ((MODE_SWITCH.0 + MODE_TIMER.2 * slide) * s, y, MODE_TIMER.2 * s, h);
+        if theme::is_glass() {
+            gfx::glass_piece(pm, thumb.0, thumb.1, thumb.2, thumb.3, thumb.3 / 2.0, alpha, Some(constellation::LIGHT), s);
+        } else {
+            constellation::fill_pill(pm, thumb, thumb.3 / 2.0, constellation::tone(constellation::LIGHT, alpha * 0.2));
+            constellation::lit_outline(pm, thumb, thumb.3 / 2.0, s, alpha);
+        }
+
+        let active_ink = if theme::is_glass() { [255, 255, 255, a] } else { constellation::ink(alpha) };
+        let baseline = (MODE_SWITCH.1 + 13.0) * s;
+        for (rect, label, on, hot) in [(MODE_TIMER, "Timer", !focus_on, hot_timer), (MODE_FOCUS, "Focus", focus_on, hot_focus)] {
+            let color = if on { active_ink } else { pick([255, 255, 255, a], [200, 200, 210, a], hot) };
+            draw_text_centered(pm, font, label, (rect.0 + rect.2 / 2.0) * s, baseline, 12.0 * s, color, rect.2 * s);
+        }
+    }
+
+    /// Left side in Focus mode: the countdown ring with "Work", "Break", "Paused" or "Ready" under it.
+    fn focus_ring(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+        let Some(font) = &self.font else { return };
+        let heading = self.heading_font().unwrap_or(font);
+        let a = (alpha * 255.0) as u8;
+        let white = [255, 255, 255, a];
+        let grey = [165, 165, 175, a];
+        let now = Instant::now();
+        let idle = self.focus.is_idle();
+        let (rx, ry, rr) = TIMER_RING;
+        let ring = constellation::Ring { cx: rx * s, cy: ry * s, r: rr * s, width: RING_W * s };
+        let power = if self.focus.running() { 1.0 } else { 0.55 };
+        constellation::draw_ring(pm, ring, self.focus.fraction_left(now) * self.lit(), power, RING_BEAD * s, alpha);
+        let time = fmt_remaining(self.focus.remaining(now));
+        let size = if time.len() > 5 { 22.0 } else { 30.0 };
+        draw_text_centered(pm, heading, &time, rx * s, (ry + size / 3.0) * s, size * s, white, (rr * 2.0 - 8.0) * s);
+        let caption = if self.focus.running() {
+            self.focus.phase().label()
+        } else if self.focus.paused() {
+            "Paused"
+        } else {
+            "Ready"
+        };
+        draw_text_centered(pm, font, caption, rx * s, (ry + 28.0) * s, 12.0 * s, if idle { grey } else { constellation::ink(alpha) }, (rr * 2.0 - 8.0) * s);
+    }
+
+    /// Right side in Focus mode while ready or paused: Work and Break rows with - value +.
+    fn focus_setup(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+        let Some(font) = &self.font else { return };
+        let heading = self.heading_font().unwrap_or(font);
+        let a = (alpha * 255.0) as u8;
+        let white = [255, 255, 255, a];
+        let soft = [200, 200, 210, a];
+        let rows = [
+            ("Work", self.focus.work_mins(), focus::MIN_WORK, focus::MAX_WORK, FOCUS_ROW_Y[0]),
+            ("Break", self.focus.break_mins(), focus::MIN_BREAK, focus::MAX_BREAK, FOCUS_ROW_Y[1]),
+        ];
+        for (label, mins, lo, hi, y) in rows {
+            draw_text(pm, font, label, FOCUS_LABEL_X * s, (y + 4.5) * s, 13.0 * s, soft, 56.0 * s);
+            for (x, plus, enabled) in [(FOCUS_MINUS_X, false, mins > lo), (FOCUS_PLUS_X, true, mins < hi)] {
+                let hot = if enabled { self.hot_t((x - TIMER_BTN_R, y - TIMER_BTN_R, TIMER_BTN_R * 2.0, TIMER_BTN_R * 2.0), s) } else { 0.0 };
+                let ink = if enabled { white } else { [90, 90, 100, a] };
+                draw_round_button(pm, x * s, y * s, TIMER_BTN_R * s, hot, enabled, alpha);
+                fill_rect(pm, (x - 3.5) * s, (y - 0.75) * s, 7.0 * s, 1.5 * s, ink);
+                if plus {
+                    fill_rect(pm, (x - 0.75) * s, (y - 3.5) * s, 1.5 * s, 7.0 * s, ink);
+                }
+            }
+            let value = format!("{mins} min");
+            draw_text_centered(pm, heading, &value, FOCUS_VALUE_X * s, (y + 5.0) * s, 14.0 * s, white, 76.0 * s);
+        }
+    }
+
+    /// Right side in Focus mode while running: the round, what comes next, and a short popup on part change.
+    fn focus_running(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+        let Some(font) = &self.font else { return };
+        let heading = self.heading_font().unwrap_or(font);
+        let a = (alpha * 255.0) as u8;
+        let white = [255, 255, 255, a];
+        let soft = [200, 200, 210, a];
+        if self.focus_alert() {
+            let (bx, by, bw, bh) = (FOCUS_BANNER.0 * s, FOCUS_BANNER.1 * s, FOCUS_BANNER.2 * s, FOCUS_BANNER.3 * s);
+            if theme::is_glass() {
+                gfx::glass_piece(pm, bx, by, bw, bh, bh / 2.0, alpha, Some(constellation::LIGHT), s);
+            } else {
+                constellation::fill_pill(pm, (bx, by, bw, bh), bh / 2.0, constellation::tone(constellation::LIGHT, alpha * 0.22));
+                constellation::lit_outline(pm, (bx, by, bw, bh), bh / 2.0, s, alpha);
+            }
+            let ink = if theme::is_glass() { white } else { constellation::ink(alpha) };
+            draw_text_centered(pm, heading, &self.notices.alert_msg, TIMER_COLS[1] * s, (FOCUS_BANNER.1 + 16.0) * s, 12.5 * s, ink, (FOCUS_BANNER.2 - 16.0) * s);
+        }
+        let round = format!("Round {}", self.focus.round());
+        draw_text_centered(pm, heading, &round, TIMER_COLS[1] * s, 80.0 * s, 18.0 * s, white, 186.0 * s);
+        draw_text_centered(pm, font, &self.focus.next_label(), TIMER_COLS[1] * s, 101.0 * s, 13.0 * s, soft, 186.0 * s);
+    }
+
+    /// Play / pause and Skip (while running) or Reset (while ready or paused) in Focus mode.
+    fn focus_controls(&self, pm: &mut Pixmap, s: f32, alpha: f32) {
+        let Some(font) = &self.font else { return };
+        let a = (alpha * 255.0) as u8;
+        let white = [255, 255, 255, a];
+        let grey = [165, 165, 175, a];
+        let side = (TIMER_RESET_X - 26.0, TIMER_CTRL_Y - 11.0, 52.0, 22.0);
+        let side_hot = self.hot_t(side, s);
+        if side_hot > 0.01 {
+            fill_rounded(pm, side.0 * s, side.1 * s, side.2 * s, side.3 * s, 11.0 * s, [255, 255, 255, (alpha * 18.0 * side_hot) as u8]);
+        }
+        let label = if self.focus.running() { "Skip" } else { "Reset" };
+        draw_text_centered(pm, font, label, TIMER_RESET_X * s, (TIMER_CTRL_Y + 4.0) * s, 12.0 * s, pick(white, grey, side_hot), 60.0 * s);
+        let big = self.hot_t((TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0), s);
+        let held = self.press_k((TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0), s);
+        draw_big_button(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, 18.0 * s * held, big, alpha);
+        let pause = self.glows.follow(KEY_FOCUS_PLAY, if self.focus.running() { 1.0 } else { 0.0 }, 30.0, 0.85) as f32;
+        draw_play_pause(pm, TIMER_START_X * s, TIMER_CTRL_Y * s, s * 0.8 * held, [255, 255, 255, a], pause);
     }
 
     /// Quick choices for the length, or a reminder of the keys while a number is being typed.
@@ -121,7 +350,7 @@ impl App {
         let now = Instant::now();
         let idle = self.timer.is_idle();
         // Left: a ring that empties as the time runs down, with the time inside.
-        let (rx, ry, rr) = RING;
+        let (rx, ry, rr) = TIMER_RING;
         let ring = constellation::Ring { cx: rx * s, cy: ry * s, r: rr * s, width: RING_W * s };
         let power = if self.timer.running() { 1.0 } else { 0.55 };
         constellation::draw_ring(pm, ring, self.timer.fraction_left(now) * self.lit(), power, RING_BEAD * s, alpha);
@@ -345,11 +574,24 @@ impl App {
     /// A click in the Timer view. (`cx`, `cy`) is the spot in the view's own coordinates.
     pub(crate) fn click_timer(&mut self, cx: f32, cy: f32) {
         let now = Instant::now();
+        if in_rect(MODE_TIMER, cx, cy) {
+            self.focus.set_mode(focus::Mode::Timer);
+            self.notices.alert_until = None;
+            self.request_redraw();
+            return;
+        }
+        if in_rect(MODE_FOCUS, cx, cy) {
+            self.focus.set_mode(focus::Mode::Focus);
+            self.notices.alert_until = None;
+            self.request_redraw();
+            return;
+        }
+        if self.showing_focus() {
+            self.click_focus(cx, cy, now);
+            return;
+        }
         let in_label = |x: f32| (cx - x).abs() <= 26.0 && (cy - TIMER_CTRL_Y).abs() <= 14.0;
-        let chip = (0..timer::PRESETS.len()).find(|&i| {
-            let r = timer_chip_rect(i);
-            cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
-        });
+        let chip = (0..timer::PRESETS.len()).find(|&i| in_rect(timer_chip_rect(i), cx, cy));
         // Plus is above a number, minus below it.
         let step = Unit::ALL.iter().enumerate().find_map(|(i, unit)| {
             let x = TIMER_COLS[i];
@@ -361,10 +603,7 @@ impl App {
                 None
             }
         });
-        let value = (0..Unit::ALL.len()).find(|&i| {
-            let r = timer_value_rect(i);
-            cx >= r.0 && cx <= r.0 + r.2 && cy >= r.1 && cy <= r.1 + r.3
-        });
+        let value = (0..Unit::ALL.len()).find(|&i| in_rect(timer_value_rect(i), cx, cy));
         if let Some(i) = chip {
             if !self.timer.set(timer::PRESETS[i]) {
                 return;
@@ -378,8 +617,53 @@ impl App {
             }
         } else if (cx - TIMER_START_X).hypot(cy - TIMER_CTRL_Y) <= 18.0 {
             self.timer.toggle(now);
+            // Only one of the two runs: starting the timer pauses Focus.
+            if self.timer.running() {
+                self.focus.pause(now);
+            }
         } else if in_label(TIMER_RESET_X) {
             self.timer.reset();
+        } else {
+            return;
+        }
+        self.notices.alert_until = None;
+        self.request_redraw();
+    }
+
+    /// A click in Focus mode.
+    fn click_focus(&mut self, cx: f32, cy: f32, now: Instant) {
+        let in_label = |x: f32| (cx - x).abs() <= 26.0 && (cy - TIMER_CTRL_Y).abs() <= 14.0;
+        if !self.focus.running() {
+            for (row, y) in FOCUS_ROW_Y.into_iter().enumerate() {
+                let dir = if (cx - FOCUS_MINUS_X).hypot(cy - y) <= TIMER_BTN_R + 2.0 {
+                    Some(-1)
+                } else if (cx - FOCUS_PLUS_X).hypot(cy - y) <= TIMER_BTN_R + 2.0 {
+                    Some(1)
+                } else {
+                    None
+                };
+                if let Some(dir) = dir {
+                    let changed = if row == 0 { self.focus.adjust_work(dir) } else { self.focus.adjust_break(dir) };
+                    if changed {
+                        self.notices.alert_until = None;
+                        self.request_redraw();
+                    }
+                    return;
+                }
+            }
+        }
+        if (cx - TIMER_START_X).hypot(cy - TIMER_CTRL_Y) <= 18.0 {
+            self.focus.toggle(now);
+            // Only one of the two runs: starting Focus pauses the timer.
+            if self.focus.running() && self.timer.running() {
+                self.timer.toggle(now);
+            }
+        } else if in_label(TIMER_RESET_X) {
+            if self.focus.running() {
+                self.focus.skip(now);
+            } else {
+                self.focus.reset();
+            }
         } else {
             return;
         }
@@ -403,5 +687,52 @@ impl App {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disjoint(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+        a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1
+    }
+
+    #[test]
+    fn mode_switch_and_focus_layout_stay_clear_of_each_other_and_the_tab_bar() {
+        let top = TAB_SHIFT;
+        let bottom = EXPANDED.1 as f32 - TAB_BOTTOM + TAB_SHIFT;
+        // `constellation::draw_ring` passes `bead * 2.0` to `stars::draw_star`, whose points reach
+        // `size` px from the ring circle, so test the full ring-plus-bead bounds.
+        let reach = TIMER_RING.2 + RING_BEAD * 2.0;
+        let ring = (TIMER_RING.0 - reach, TIMER_RING.1 - reach, reach * 2.0, reach * 2.0);
+        // Keep the top bead point at least 1 px below the switch and the bottom point clear of the tab bar.
+        assert!(ring.1 >= MODE_SWITCH.1 + MODE_SWITCH.3 + 1.0, "bead clears switch: {ring:?} vs {MODE_SWITCH:?}");
+        assert!(ring.1 + ring.3 < bottom, "bead clears tab bar: {ring:?} vs {bottom}");
+        let play = (TIMER_START_X - 20.0, TIMER_CTRL_Y - 20.0, 40.0, 40.0);
+        let side = (TIMER_RESET_X - 26.0, TIMER_CTRL_Y - 11.0, 52.0, 22.0);
+
+        let setup = [MODE_SWITCH, ring, focus_row_rect(0), focus_row_rect(1), play, side];
+        for (i, &a) in setup.iter().enumerate() {
+            assert!(a.0 >= 12.0 && a.0 + a.2 <= EXPANDED.0 as f32 - 12.0, "inside width: {a:?}");
+            assert!(a.1 >= top + 4.0 && a.1 + a.3 <= bottom, "above tab bar: {a:?}");
+            for &b in &setup[i + 1..] {
+                assert!(disjoint(a, b), "overlap: {a:?} vs {b:?}");
+            }
+        }
+
+        let running = [MODE_SWITCH, ring, FOCUS_BANNER, (200.0, 62.0, 186.0, 44.0), play, side];
+        for (i, &a) in running.iter().enumerate() {
+            assert!(a.0 >= 12.0 && a.0 + a.2 <= EXPANDED.0 as f32 - 12.0, "inside width: {a:?}");
+            assert!(a.1 >= top + 4.0 && a.1 + a.3 <= bottom, "above tab bar: {a:?}");
+            for &b in &running[i + 1..] {
+                assert!(disjoint(a, b), "overlap: {a:?} vs {b:?}");
+            }
+        }
+
+        // Mode switch is clear of Timer's preset chips too.
+        for i in 0..timer::PRESETS.len() {
+            assert!(disjoint(MODE_SWITCH, timer_chip_rect(i)));
+        }
     }
 }

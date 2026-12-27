@@ -191,7 +191,7 @@ impl App {
     }
 
     pub(crate) fn companion_tick(&mut self, now: Instant, wake: &mut Option<Instant>) {
-        if self.vis.hidden || self.spring.tuck_t >= 1.0 || self.spring.progress > 0.0 || self.notices.until.is_some() || self.timer.running() {
+        if self.vis.hidden || self.spring.tuck_t >= 1.0 || self.spring.progress > 0.0 || self.notices.until.is_some() || self.countdown_running() {
             return;
         }
         let mut redraw = false;
