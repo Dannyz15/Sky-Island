@@ -558,10 +558,11 @@ fn network_totals() -> Option<(u64, u64)> {
     let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
     // SAFETY: Windows fills in a table that is freed below; the rows are only read inside its stated length.
     unsafe {
-        if GetIfTable2(&mut table).is_err() || table.is_null() {
+        if GetIfTable2(&mut table).is_err() {
             return None;
         }
-        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        let filled = table.as_ref()?;
+        let rows = std::slice::from_raw_parts(filled.Table.as_ptr(), filled.NumEntries as usize);
         let (mut received, mut sent) = (0u64, 0u64);
         for row in rows {
             // Bit 0 of the flags is "hardware interface"; an operational status of 1 is "up"; type 24 is the loopback.
